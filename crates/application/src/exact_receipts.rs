@@ -8,6 +8,8 @@ use werc_domain::{AppError, AppResult, library::DocumentConnection, live::*, out
 use crate::backfill::BoundSource;
 #[derive(Serialize, Deserialize)]
 struct ExactMessageProof {
+    #[serde(default)]
+    require_backfill: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     local_record_observed_at: Option<i64>,
     attempt: String,
@@ -241,8 +243,8 @@ impl Application {
             observed_at: observed,
         }))
     }
-    /// Called only while the original submission context is still authenticated.
-    /// Return true when the original identity was newly pinned to enrolled sources.
+    /// Pin a causal ID. An expired session also requires an independent,
+    /// account-bound backfill digest before a row can count as evidence.
     pub(crate) fn remember_exact_receipt(
         &self,
         status: &SendStatus,
@@ -280,10 +282,12 @@ impl Application {
         };
         let lease = self.source_lease(&format!("receipt-pin-{}", uuid::Uuid::new_v4()))?;
         let _history = self.history_guard.read(|| lease.check())?;
+        // A prepared chat has its own lease epoch. Authenticate it with the
+        // provider without renewing the lease, then pin the base session across
+        // source discovery. A reconnect between either check must fail closed.
         let current = self.checked_send_context(account, "filehelper")?;
         if current.1 != status.metadata.connection_revision
             || current.0.sender_id != payload.context.sender_id
-            || current.0.epoch != payload.context.epoch
             || current.0.installation_sha256 != payload.context.installation_sha256
             || current.0.adapter_sha256 != payload.context.adapter_sha256
             || current.0.execution_mode != SendExecutionMode::Native
@@ -293,6 +297,21 @@ impl Application {
                 "回执来源与原提交连接不符",
             ));
         }
+        let require_backfill = match self
+            .provider
+            .validate_receipt_context(account, &payload.context)
+        {
+            Ok(()) => false,
+            Err(e)
+                if e.code == "NATIVE_CONTEXT_CHANGED"
+                    && status.state == SendState::Unknown
+                    && status.evidence == Some(SendEvidence::NativeQueued)
+                    && receipt.evidence == SendEvidence::NativeQueued =>
+            {
+                true
+            }
+            Err(e) => return Err(e),
+        };
         let mut by_path = BTreeMap::<String, Vec<BoundSource>>::new();
         for source in self.enrolled_message_sources(account, &payload.context.sender_id)? {
             by_path
@@ -326,6 +345,7 @@ impl Application {
             return Err(AppError::new("CONNECTION_CHANGED", "登记回执期间登录变化"));
         }
         let proof = ExactMessageProof {
+            require_backfill,
             local_record_observed_at: None,
             attempt: receipt.attempt_id.clone(),
             context_digest: receipt.context_digest.clone(),
@@ -380,10 +400,14 @@ impl Application {
         let current = self.checked_send_context(account, "filehelper")?;
         if current.0.sender_id != proof.login
             || current.0.execution_mode != SendExecutionMode::Native
+            || (proof.require_backfill
+                && (current.1 != status.metadata.connection_revision
+                    || current.0.installation_sha256 != payload.context.installation_sha256
+                    || current.0.adapter_sha256 != payload.context.adapter_sha256))
         {
             return Err(AppError::new(
                 "CONNECTION_CHANGED",
-                "当前登录者与原提交不同",
+                "当前登录者或回查配置与原提交不同",
             ));
         }
         let keys = self.live_keys_local(account)?;
@@ -434,7 +458,33 @@ impl Application {
                             ));
                         }
                     }
-                    if let Some(server) = verify_row(&proof.identity, payload, row)? {
+                    let server = verify_row(&proof.identity, payload, row)?;
+                    if proof.require_backfill && row.local_id == proof.identity.local_id.to_string()
+                    {
+                        let secret = self.outbox_secret(account)?;
+                        let source_id = Self::send_digest_with_key(
+                            &secret,
+                            "backfill-source-v1",
+                            &(&proof.login, &source.fingerprint, source.salt),
+                        )?;
+                        let row_id = Self::send_digest_with_key(
+                            &secret,
+                            "backfill-row-v1",
+                            &(&source_id, &payload.context.target_id, &row.local_id),
+                        )?;
+                        let expected =
+                            Self::send_digest_with_key(&secret, "backfill-content-v1", row)?;
+                        let seen = self
+                            .repository
+                            .backfill_digests(account, std::slice::from_ref(&row_id))?;
+                        if seen.get(&row_id) != Some(&expected) {
+                            return Err(AppError::new(
+                                "RECOVERY_SOURCES_PENDING",
+                                "旧任务尚无与精确记录一致的补读凭据",
+                            ));
+                        }
+                    }
+                    if let Some(server) = server {
                         if found.is_some() {
                             return Err(AppError::new(
                                 "RECEIPT_AMBIGUOUS",

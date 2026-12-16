@@ -41,6 +41,7 @@ struct Session {
     provider: Option<NativeFileHelperProvider>,
     account: Option<String>,
     error: Option<String>,
+    consecutive_rejections: u8,
     ready: bool,
     pid: Option<u32>,
 }
@@ -213,6 +214,14 @@ impl ManagedWindowsWechatProvider {
                 session.error = Some(code.into());
                 return Ok(());
             }
+            // Only retry a rejected receive poll. A dead transport, logout or
+            // changed identity must invalidate the connection immediately.
+            if code == "NATIVE_CALL_REJECTED" {
+                session.consecutive_rejections += 1;
+                if session.consecutive_rejections < 3 {
+                    return Ok(());
+                }
+            }
         }
         self.disconnect_session(Some(code))
     }
@@ -220,6 +229,7 @@ impl ManagedWindowsWechatProvider {
         let mut session = self.session.write().map_err(|_| AppError::internal())?;
         if session.ready && session.account.as_deref() == Some(account) {
             session.error = None;
+            session.consecutive_rejections = 0;
         }
         Ok(())
     }
@@ -240,6 +250,7 @@ impl ManagedWindowsWechatProvider {
         s.pid = None;
         s.auxiliary_keys = Default::default();
         s.ready = false;
+        s.consecutive_rejections = 0;
         s.error = error.map(str::to_owned);
         Ok(())
     }
@@ -257,9 +268,19 @@ impl ManagedWindowsWechatProvider {
     }
     fn with<T>(&self, f: impl FnOnce(&NativeFileHelperProvider) -> AppResult<T>) -> AppResult<T> {
         let s = self.session.read().map_err(|_| AppError::internal())?;
-        let provider = s.provider.as_ref().ok_or_else(|| {
-            AppError::new("NATIVE_NOT_CONNECTED", "请在当前微信页显式连接原生通道")
-        })?;
+        let provider = s
+            .provider
+            .as_ref()
+            .ok_or_else(|| match s.error.as_deref() {
+                Some("NATIVE_LOGIN_REQUIRED") => AppError::new(
+                    "NATIVE_LOGIN_REQUIRED",
+                    "请先在微信登录同一账号，连接恢复后再查询原任务",
+                ),
+                _ => AppError::new(
+                    "NATIVE_NOT_CONNECTED",
+                    "微信原生通道尚未连接，请检查登录与连接状态",
+                ),
+            })?;
         provider.require_open()?;
         f(provider)
     }
@@ -1270,6 +1291,38 @@ mod live_source_tests {
 #[cfg(test)]
 mod session_concurrency_tests {
     use super::*;
+    #[test]
+    fn transient_receive_rejection_recovers_but_repeated_rejection_disconnects() {
+        let managed = ManagedWindowsWechatProvider::default();
+        {
+            let mut s = managed.session.write().unwrap();
+            s.provider = Some(crate::native_messages::owned_pending_download_provider());
+            s.account = Some("owned".into());
+            s.ready = true;
+        }
+        managed
+            .receive_failed("owned", "NATIVE_CALL_REJECTED")
+            .unwrap();
+        managed.receive_progressed("owned").unwrap();
+        for _ in 0..2 {
+            managed
+                .receive_failed("owned", "NATIVE_CALL_REJECTED")
+                .unwrap();
+            assert!(managed.status().unwrap().connected);
+        }
+        managed
+            .receive_failed("owned", "NATIVE_CALL_REJECTED")
+            .unwrap();
+        assert!(!managed.status().unwrap().connected);
+        managed.disconnect(Some("NATIVE_LOGIN_REQUIRED")).unwrap();
+        assert_eq!(
+            managed
+                .resolve_send_context("owned", "filehelper")
+                .unwrap_err()
+                .code,
+            "NATIVE_LOGIN_REQUIRED"
+        );
+    }
     #[test]
     fn storage_errors_keep_channel_and_identity_errors_disconnect() {
         let managed = ManagedWindowsWechatProvider::default();

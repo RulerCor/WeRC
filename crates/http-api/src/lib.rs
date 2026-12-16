@@ -60,15 +60,21 @@ impl From<AppError> for ApiError {
         Self(error)
     }
 }
-impl IntoResponse for ApiError {
-    fn into_response(self) -> Response {
+impl ApiError {
+    fn public_error(self) -> AppError {
         let mut error = self.0;
         if matches!(
             error.code.as_str(),
-            "BUSY" | "RECEIVED_MEDIA_BUSY" | "UPDATE_IN_PROGRESS"
+            "BUSY" | "RECEIVED_MEDIA_BUSY" | "UPDATE_IN_PROGRESS" | "NATIVE_NOT_CONNECTED"
         ) {
             error.retryable = true;
         }
+        error
+    }
+}
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        let error = self.public_error();
         let status = match error.code.as_str() {
             "UNAUTHORIZED" | "AUTH_REVOKED" => StatusCode::UNAUTHORIZED,
             "INVALID_TARGET" | "MENTION_SELECTION_INVALID" | "QUOTE_SOURCE_INVALID" => {
@@ -92,6 +98,10 @@ impl IntoResponse for ApiError {
             | "UPDATE_IN_PROGRESS"
             | "NATIVE_DISCONNECTED"
             | "NATIVE_NOT_CONNECTED"
+            | "NATIVE_LOGIN_REQUIRED"
+            | "NATIVE_CORE_UNAVAILABLE"
+            | "NATIVE_PROCESS_UNAVAILABLE"
+            | "NATIVE_BUSY"
             | "NATIVE_COMPONENT_UNAVAILABLE" => StatusCode::SERVICE_UNAVAILABLE,
             "QUOTE_SOURCE_UNVERIFIED" => StatusCode::SERVICE_UNAVAILABLE,
             "WECHAT_SETTINGS_UNAVAILABLE"
@@ -762,6 +772,22 @@ async fn history_work<T: Send + 'static>(
 #[cfg(test)]
 mod history_admission_tests {
     use super::*;
+    #[tokio::test]
+    async fn offline_channel_and_login_required_have_distinct_recovery_actions() {
+        for (code, retryable) in [
+            ("NATIVE_NOT_CONNECTED", true),
+            ("NATIVE_LOGIN_REQUIRED", false),
+        ] {
+            let response = ApiError(AppError::new(code, "offline")).into_response();
+            assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+            let raw = axum::body::to_bytes(response.into_body(), 4096)
+                .await
+                .unwrap();
+            let body: serde_json::Value = serde_json::from_slice(&raw).unwrap();
+            assert_eq!(body["error"]["code"], code);
+            assert_eq!(body["error"]["retryable"], retryable);
+        }
+    }
     use werc_application::ports::CapabilityProvider;
     struct Provider;
     impl CapabilityProvider for Provider {

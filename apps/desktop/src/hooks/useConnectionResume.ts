@@ -12,6 +12,10 @@ const retryMessages=new Map([
   ['NATIVE_IDENTITY_UNVERIFIED','等待核验已登录的微信账号，稍后自动重试。'],
   ['NATIVE_PROCESS_UNAVAILABLE','微信进程已退出，稍后重新检测。'],
   ['NATIVE_BUSY','微信连接正在释放，稍后自动恢复。'],
+  ['NATIVE_NOT_CONNECTED','微信通道尚未就绪，稍后自动重连。'],
+  ['NATIVE_DISCONNECTED','微信通道已断开，稍后自动重连。'],
+  ['NATIVE_CALL_REJECTED','微信暂未接受连接，稍后自动重试。'],
+  ['NATIVE_RESULT_UNKNOWN','连接超时，正在重新检查微信。'],
 ]);
 
 // Only the account and options explicitly approved by the user may be restored.
@@ -85,7 +89,8 @@ export function useConnectionResume(enabled:boolean,data:Bootstrap,nativeStatus:
             const code=(error as {code?:string}|null)?.code;
             const retryMessage=retryMessages.get(code??'');
             if(retryMessage){
-              failedProcess=ids[0];retryAfter=Date.now()+30000;
+              failedProcess=ids[0];
+              retryAfter=Date.now()+(code==='NATIVE_CORE_UNAVAILABLE'?30000:10000);
               failedMessage=retryMessage;
               show(kind,failedMessage);
             }else if(!['BUSY','NATIVE_ALREADY_CONNECTED','CONNECTION_CHANGED'].includes(code??'')){

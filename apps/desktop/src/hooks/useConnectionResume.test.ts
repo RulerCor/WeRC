@@ -54,6 +54,20 @@ afterEach(()=>{vi.clearAllTimers();vi.useRealTimers();vi.unstubAllGlobals();});
 function start(){useConnectionResume(true,data,null,async()=>{});return wait();}
 
 describe('自动恢复原生连接',()=>{
+  it.each(['NATIVE_NOT_CONNECTED','NATIVE_DISCONNECTED','NATIVE_CALL_REJECTED','NATIVE_RESULT_UNKNOWN','NATIVE_LOGIN_REQUIRED'])('同一进程在 %s 后恢复，手动断开后停止重试',async code=>{
+    failure=code;
+    await start();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(reconnect()).toHaveLength(1);
+    failure=null;
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(reconnect()).toHaveLength(2);
+    expect(mock.notices[0]).toBeNull();
+    connected=null;
+    mock.preference.connect=false;
+    await vi.advanceTimersByTimeAsync(30000);
+    expect(reconnect()).toHaveLength(2);
+  });
   it('微信尚未就绪时独立恢复 API，并继续重试同一微信进程',async()=>{
     await start();
     expect(reconnect()).toEqual([['native_connect',{accountId:'approved',revision:'rev1',processId:101}]]);

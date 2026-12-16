@@ -66,6 +66,8 @@ $werc.WaitForExit()
 
 `POST /api/v1/outbox/{id}/reconcile` 的JSON为 `{"account_id":"账号ID"}`，允许有 operations:read 的客户端主动回查。后台优先回查刚提交的任务，也会遍历历史中的 `unknown` 和 `server_accepted`。状态或证据有变化时发出 `outbox.updated`。回查沿用原任务及原尝试。原生连接已变化且回执无法核对时，接口返回 HTTP 409，任务保留原状态。
 
+微信通道暂不可用时，HTTP 503 的 `NATIVE_NOT_CONNECTED` 表示等待连接恢复，`NATIVE_LOGIN_REQUIRED` 表示需先登录原账号。已有任务请按原任务 ID 回查。未取得任务 ID 时，恢复后沿用原幂等键和原参数。不要为未知结果创建新任务。`native_queued` 只表明原生入队，`server_accepted` 只表明服务端接受。
+
 ### 朋友圈互动
 
 使用 `POST /api/v1/moments/interact`，支持点赞、取消赞、评论、回复和删除本人动态。需要 `moments:publish` 与 `operations:create`；与其他操作一样提供幂等键。MCP 可通过同一路径调用。回复必须携带动态 ID、原评论 ID 和作者的精确标识。例如：

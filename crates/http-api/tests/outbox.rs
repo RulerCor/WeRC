@@ -283,6 +283,9 @@ impl CapabilityProvider for SyntheticSender {
         WindowsWechatProvider.unprotect_key(c, key)
     }
     fn resolve_send_context(&self, _account: &str, target: &str) -> AppResult<SendContext> {
+        if self.mode.load(Ordering::SeqCst) == 101 {
+            return Err(AppError::new("NATIVE_LOGIN_REQUIRED", "owned offline"));
+        }
         let mut c = self.context.lock().unwrap().clone();
         if c.target_id == c.sender_id && target == "filehelper" {
             c.target_id = target.into();
@@ -1823,6 +1826,37 @@ fn final_transaction_rejects_changed_approval_and_missing_secret_never_regenerat
             .is_none()
     );
     assert_eq!(f.provider.calls.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn login_wait_preserves_unsubmitted_task_and_rechecks_identity_before_sending() {
+    for changed in [false, true] {
+        let f = Fixture::new();
+        let task = f.draft("owned-login-wait-0001");
+        f.approve(&task);
+        f.provider.mode.store(101, Ordering::SeqCst);
+        assert!(!f.application.run_send_once_local().unwrap());
+        let saved = f
+            .repository
+            .send_status(&f.account, &task.metadata.id)
+            .unwrap();
+        assert_eq!(saved.state, SendState::Queued);
+        assert!(saved.attempt_id.is_none());
+        assert_eq!(f.provider.calls.load(Ordering::SeqCst), 0);
+        f.provider.mode.store(0, Ordering::SeqCst);
+        if changed {
+            f.provider.context.lock().unwrap().epoch = "different-session".into();
+            assert_eq!(
+                f.application.run_send_once_local().unwrap_err().code,
+                "CONNECTION_CHANGED"
+            );
+            assert_eq!(f.provider.calls.load(Ordering::SeqCst), 0);
+        } else {
+            assert!(f.application.run_send_once_local().unwrap());
+            assert!(!f.application.run_send_once_local().unwrap());
+            assert_eq!(f.provider.calls.load(Ordering::SeqCst), 1);
+        }
+    }
 }
 
 #[test]

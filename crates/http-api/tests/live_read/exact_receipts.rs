@@ -88,6 +88,41 @@ impl CapabilityProvider for ExactReader {
             ),
         })
     }
+    fn search_live_messages(
+        &self,
+        account: &str,
+        path: &str,
+        key: &[u8],
+        fingerprint: &str,
+        _: &LiveSearchSelection,
+        cancel: &AtomicBool,
+    ) -> AppResult<LiveSearchWindow> {
+        let mut query = LiveMessageQuery::default();
+        query.from_timestamp = Some(1700000000);
+        let selection = LiveConversationSelection {
+            username: "filehelper".into(),
+            before: None,
+            include_anchor: false,
+            newer_context: false,
+            query: Some(query),
+        };
+        let window =
+            self.read_live_conversation(account, path, key, fingerprint, &selection, cancel)?;
+        Ok(LiveSearchWindow {
+            rows: window
+                .rows
+                .into_iter()
+                .map(|message| LiveSearchHit {
+                    username: "filehelper".into(),
+                    message,
+                })
+                .collect(),
+            next: None,
+            scanned_conversations: 1,
+            read_only: true,
+            readonly_shm: true,
+        })
+    }
     fn read_live_conversation(
         &self,
         _: &str,
@@ -99,7 +134,10 @@ impl CapabilityProvider for ExactReader {
     ) -> AppResult<LiveWindow> {
         werc_wechat_win::live_source::LiveSourcePin::open(std::path::Path::new(p))?
             .require(fingerprint)?;
-        assert_eq!(s.username, "filehelper");
+        assert!(
+            s.username == "filehelper"
+                || self.inner.recipients.lock().unwrap().contains(&s.username)
+        );
         assert_eq!(s.query.as_ref().unwrap().from_timestamp, Some(1700000000));
         let pause = self.read_pause.lock().unwrap().take();
         if let Some((started, release)) = pause {
@@ -129,6 +167,8 @@ impl CapabilityProvider for ExactReader {
                     server_id: Some(
                         if mode == 3 {
                             "0"
+                        } else if mode == 7 {
+                            "6828192415391867027"
                         } else {
                             "6828192415391867026"
                         }
@@ -228,6 +268,75 @@ fn exact_receipt_survives_read_failure_reopen_and_connection_change_without_rese
     );
     let disk = std::fs::read(f.directory.join("state.sqlite3")).unwrap();
     assert!(!disk.windows(19).any(|b| b == b"6828192415391867026"));
+}
+
+#[test]
+fn recipient_scoped_receipts_pin_the_original_private_and_group_attempt() {
+    for target in ["owned-peer", "owned-group@chatroom"] {
+        let (f, provider, app, _) = start();
+        provider
+            .inner
+            .recipients
+            .lock()
+            .unwrap()
+            .push(target.into());
+        provider
+            .inner
+            .recipient_lease_epochs
+            .store(true, Ordering::SeqCst);
+        let draft = app
+            .create_text_send_local(
+                &f.account,
+                target,
+                "自动化测试：精确回执",
+                "owned-recipient-receipt",
+            )
+            .unwrap();
+        let id = &draft.metadata.id;
+        app.approve_text_send_local(&f.account, id, &draft.metadata.request_digest, true)
+            .unwrap();
+        let submitted = app.execute_send_local(&f.account, id).unwrap();
+        provider.mode.store(3, Ordering::SeqCst);
+        let pending = app.reconcile_send_local(&f.account, id).unwrap();
+        assert_eq!(pending.state, SendState::Unknown);
+        assert_eq!(pending.evidence, Some(SendEvidence::NativeQueued));
+        assert!(
+            f.repo
+                .library_get(&f.account, &format!("send-exact-{id}"))
+                .is_ok()
+        );
+        provider.inner.context.lock().unwrap().epoch = "new-session".into();
+        provider.mode.store(1, Ordering::SeqCst);
+        let accepted = app.reconcile_send_local(&f.account, id).unwrap();
+        assert_eq!(accepted.state, SendState::ServerAccepted);
+        assert_eq!(accepted.attempt_id, submitted.attempt_id);
+        assert_eq!(provider.submissions.load(Ordering::SeqCst), 2);
+    }
+}
+
+#[test]
+fn unpinned_old_attempt_requires_independent_backfill_after_reconnect() {
+    let (f, provider, app, id) = start();
+    f.repo
+        .library_delete(&f.account, &format!("send-exact-{id}"), 1)
+        .unwrap();
+    provider.inner.context.lock().unwrap().epoch = "new-session".into();
+    provider.mode.store(1, Ordering::SeqCst);
+    let pending = app.reconcile_send_local(&f.account, &id).unwrap_err();
+    assert_eq!(pending.code, "RECOVERY_SOURCES_PENDING");
+    assert_eq!(
+        f.repo.send_status(&f.account, &id).unwrap().state,
+        SendState::Unknown
+    );
+    assert_eq!(app.step_backfill_local(&f.account).unwrap().rows, 1);
+    provider.mode.store(7, Ordering::SeqCst);
+    let conflict = app.reconcile_send_local(&f.account, &id).unwrap_err();
+    assert_eq!(conflict.code, "RECOVERY_SOURCES_PENDING");
+    provider.mode.store(1, Ordering::SeqCst);
+    let accepted = app.reconcile_send_local(&f.account, &id).unwrap();
+    assert_eq!(accepted.state, SendState::ServerAccepted);
+    assert_eq!(provider.submissions.load(Ordering::SeqCst), 1);
+    assert_eq!(provider.queries.load(Ordering::SeqCst), 1);
 }
 
 #[tokio::test]
@@ -677,7 +786,9 @@ async fn unavailable_original_native_receipt_returns_conflict_and_preserves_stat
             Request::post(format!("/api/v1/outbox/{id}/reconcile"))
                 .header("Authorization", format!("Bearer {}", allowed.secret))
                 .header("Content-Type", "application/json")
-                .body(Body::from(serde_json::json!({"account_id": f.account}).to_string()))
+                .body(Body::from(
+                    serde_json::json!({"account_id": f.account}).to_string(),
+                ))
                 .unwrap(),
         )
         .await

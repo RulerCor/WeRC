@@ -24,6 +24,7 @@ fn valid_stage(stage: &str) -> bool {
             | "backfill"
             | "native-connection"
             | "send"
+            | "receipt"
             | "task"
             | "article-task"
             | "message-preservation"

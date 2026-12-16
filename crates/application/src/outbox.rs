@@ -25,6 +25,21 @@ impl Drop for ReceiptQueryPermit<'_> {
     }
 }
 
+// Only before start_send. Every retry rechecks the original approval and identity.
+fn wait_before_submission(code: &str) -> bool {
+    matches!(
+        code,
+        "BUSY"
+            | "SEND_NOT_DUE"
+            | "NATIVE_NOT_CONNECTED"
+            | "NATIVE_DISCONNECTED"
+            | "NATIVE_LOGIN_REQUIRED"
+            | "NATIVE_CORE_UNAVAILABLE"
+            | "NATIVE_PROCESS_UNAVAILABLE"
+            | "NATIVE_BUSY"
+    )
+}
+
 enum SendCompletion {
     Receipt(ProtectedReceipt),
     Unknown(String),
@@ -1094,7 +1109,10 @@ impl Application {
                     "批准后身份或提供方已变化，没有提交",
                 ));
             }
-            if let Some(source) = payload.quote.as_ref().filter(|source| source.position.is_some())
+            if let Some(source) = payload
+                .quote
+                .as_ref()
+                .filter(|source| source.position.is_some())
             {
                 self.verify_observed_quote_source(
                     account,
@@ -1310,11 +1328,7 @@ impl Application {
         Ok(saved)
     }
     fn record_pre_submit_error(&self, account: &str, id: &str, e: &AppError) -> AppResult<()> {
-        if !(matches!(
-            e.code.as_str(),
-            "BUSY" | "SEND_NOT_DUE" | "NATIVE_NOT_CONNECTED" | "NATIVE_DISCONNECTED"
-        ) || e.code == "INVALID_TRANSITION")
-        {
+        if !wait_before_submission(&e.code) && e.code != "INVALID_TRANSITION" {
             match self.repository.fail_send(account, id, &e.code) {
                 Ok(_) => (),
                 Err(transition) if transition.code == "INVALID_TRANSITION" => (),
@@ -1340,14 +1354,7 @@ impl Application {
         };
         match self.execute_send_local(&status.metadata.account_id, &status.metadata.id) {
             Ok(_) => Ok(true),
-            Err(e)
-                if matches!(
-                    e.code.as_str(),
-                    "BUSY" | "SEND_NOT_DUE" | "NATIVE_NOT_CONNECTED" | "NATIVE_DISCONNECTED"
-                ) =>
-            {
-                Ok(false)
-            }
+            Err(e) if wait_before_submission(&e.code) => Ok(false),
             Err(e) => Err(e),
         }
     }
@@ -1425,7 +1432,10 @@ impl Application {
             }
             Err(ref e)
                 if exact_checked
-                    && matches!(e.code.as_str(), "CONNECTION_CHANGED" | "NATIVE_CONTEXT_CHANGED") =>
+                    && matches!(
+                        e.code.as_str(),
+                        "CONNECTION_CHANGED" | "NATIVE_CONTEXT_CHANGED"
+                    ) =>
             {
                 return Ok(status);
             }

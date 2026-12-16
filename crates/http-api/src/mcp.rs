@@ -544,7 +544,7 @@ async fn handle(
                         let failed = value["status"].as_u64().is_some_and(|s| s >= 400);
                         (value, failed)
                     }
-                    Err(error) => (json!({"error":error.0}), true),
+                    Err(error) => (json!({"error":error.public_error()}), true),
                 };
                 return tool_reply(id, value, error, MAX_RESPONSE_FRAME_BYTES);
             }
@@ -561,7 +561,7 @@ async fn handle(
             }
             let (value, error) = match output {
                 Ok(v) => (v, false),
-                Err(e) => (json!({"error":e.0}), true),
+                Err(e) => (json!({"error":e.public_error()}), true),
             };
             tool_reply(id, value, error, MAX_RESPONSE_FRAME_BYTES)
         }

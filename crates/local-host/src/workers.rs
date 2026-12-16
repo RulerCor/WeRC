@@ -154,12 +154,19 @@ pub(super) fn start(
         }
     }));
     let recent_receipt_application = application.clone();
+    let receipt_events = events.clone();
     jobs.push(runtime.spawn(async move {
         loop {
             recent_receipt_application.wait_for_recent_receipt().await;
             let worker = recent_receipt_application.clone();
-            let _ =
-                tokio::task::spawn_blocking(move || worker.reconcile_recent_receipt_local()).await;
+            match tokio::task::spawn_blocking(move || worker.reconcile_recent_receipt_local()).await
+            {
+                Ok(Err(error)) if error.code != "BUSY" => {
+                    receipt_events(WorkerEvent::Error("receipt", &error))
+                }
+                Err(_) => receipt_events(WorkerEvent::Error("receipt", &AppError::internal())),
+                _ => {}
+            }
         }
     }));
     let receipt_application = application.clone();

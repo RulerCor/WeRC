@@ -1,12 +1,11 @@
-# WeRC v1.2.16
+# WeRC v1.2.17
 
 适用于 Windows 10 1903 及以上 / Windows 11 x64。首次运行按全屏引导连接微信，可选授权 Bot；应用密码默认关闭。支持消息收发、资料浏览与导出、离线归档、语音转写及 HTTP / MCP 接入。
 
 ## 本版更新 / What's new
 
-- 修复切换资料目录时可能同时打开同一份数据的问题。首次引导退出后会记住选择，可从设置重新打开。 / Fixed concurrent access to relocated profiles. The setup guide remembers when you close it and can be reopened from Settings.
-- 修复 API 停止后旧订阅残留、重新开启时端口仍占用，以及部分 MCP 错误信息丢失。 / Stopping the API closes existing subscriptions and frees the port before restart. MCP reports transport errors more clearly.
-- 修复发送结果保存失败时任务卡住、微信断连后同键查询原发送失败、自动补读卡住和定时导出遇忙失败。加快资料和回执分页。 / Fixed stalled send outcomes, idempotent send retries after disconnects, stalled backfills, and scheduled exports encountering a busy data source. Improved library and receipt pagination.
+- 修复私聊和群聊回执无法关联原任务的问题。核验服务器消息 ID 后更新为服务端接受，仅入队的消息仍保持未知，不会自动重发。 / Fixed receipt matching for private and group chats. A verified server message ID confirms server acceptance. Queued messages are never resent automatically.
+- 改善微信短暂断连后的恢复。API 和 MCP 可区分等待登录与暂时未连接。 / Improved recovery from temporary disconnects. API and MCP clients can distinguish a required login from a temporarily unavailable channel.
 
 ## 兼容与使用限制
 
