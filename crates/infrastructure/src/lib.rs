@@ -55,6 +55,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0023.sql"),
     include_str!("../migrations/0024.sql"),
     include_str!("../migrations/0025.sql"),
+    include_str!("../migrations/0026.sql"),
 ];
 
 pub const CURRENT_SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
@@ -413,8 +414,27 @@ impl Repository for SqliteRepository {
     fn commit_receive(&self, data: &werc_domain::receive::ReceiveCommit<'_>) -> AppResult<bool> {
         self.commit_receive_store(data)
     }
-    fn next_receive_author(&self, account: &str, now: i64) -> AppResult<Option<(i64, u32)>> {
-        self.connection()?.query_row("SELECT position,attempts FROM receive_author_pending WHERE account_id=?1 AND retry_at<=?2 ORDER BY retry_at,position LIMIT 1", params![account,now], |r| Ok((r.get(0)?, r.get(1)?))).optional().map_err(|_|AppError::internal())
+    fn next_receive_author(&self, account: &str, now: i64) -> AppResult<Option<(i64, u32, bool)>> {
+        self.connection()?.query_row(
+            "SELECT position,attempts,historical FROM receive_author_pending WHERE account_id=?1 AND retry_at<=?2 ORDER BY historical,retry_at,position LIMIT 1",
+            params![account,now], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+        ).optional().map_err(|_|AppError::internal())
+    }
+    fn receive_author_history(
+        &self,
+        account: &str,
+    ) -> AppResult<Option<(i64, Vec<(i64, werc_domain::receive::ProtectedReceivedText)>)>> {
+        self.receive_author_history_store(account)
+    }
+    fn queue_receive_author_history(
+        &self,
+        account: &str,
+        revision: i64,
+        through: i64,
+        next: i64,
+        positions: &[i64],
+    ) -> AppResult<()> {
+        self.queue_receive_author_history_store(account, revision, through, next, positions)
     }
     fn finish_receive_author(
         &self,

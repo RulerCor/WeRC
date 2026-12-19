@@ -1265,6 +1265,23 @@ impl CapabilityProvider for Reader {
                 }
             }
         }
+        if selection.username == "owned-author-echo@chatroom" {
+            for row in &mut window.rows {
+                if row.local_id == "250" {
+                    row.server_id = Some("-1".into());
+                    row.sender_username = Some(self.context.lock().unwrap().sender_id.clone());
+                }
+            }
+        }
+        if selection.username == "owned-author-names@chatroom" {
+            for row in &mut window.rows {
+                row.sender_username = match row.local_id.as_str() {
+                    "250" => Some("member-1-owned-author-names".into()),
+                    "249" => Some("member-2-owned-author-names".into()),
+                    _ => None,
+                };
+            }
+        }
         if selection.username == "owned-empty-recipient" {
             window.rows.clear();
             window.has_older = false;

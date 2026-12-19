@@ -45,6 +45,9 @@ pub(super) fn start(
                                 events(WorkerEvent::Error("backfill", &error));
                             }
                         }
+                        if let Err(error) = worker.queue_receive_author_history_local(&account) {
+                            events(WorkerEvent::Error("receive-author-history", &error));
+                        }
                     }
                     if let Err(error) = worker.step_message_preservation_local(&account) {
                         events(WorkerEvent::Error("message-preservation", &error));
@@ -60,9 +63,11 @@ pub(super) fn start(
         }
     }));
     let author_application = application.clone();
+    let author_events = events.clone();
     jobs.push(runtime.spawn(async move {
         loop {
             let worker = author_application.clone();
+            let events = author_events.clone();
             let result = tokio::task::spawn_blocking(move || {
                 let Ok(_work) = worker.begin_background_work() else {
                     return Ok(false);
@@ -70,7 +75,16 @@ pub(super) fn start(
                 let Some(account) = worker.current_connection_local()?.account_id else {
                     return Ok(false);
                 };
-                worker.step_receive_author_local(&account)
+                let result = worker.step_receive_author_local(&account);
+                if let Err(error) = &result
+                    && !matches!(
+                        error.code.as_str(),
+                        "NATIVE_NOT_CONNECTED" | "RECEIVE_CONTEXT_CHANGED" | "BUSY"
+                    )
+                {
+                    events(WorkerEvent::Error("receive-author", error));
+                }
+                result
             })
             .await;
             if !matches!(result, Ok(Ok(true))) {

@@ -8,7 +8,7 @@ fn v21_settings_upgrade_preserves_wal_and_creates_one_verified_backup() {
     let path = root.join("state.sqlite3");
     drop(SqliteRepository::open(&path).unwrap());
     let old = Connection::open(&path).unwrap();
-    old.execute_batch("DROP TABLE receive_author_pending; DROP TABLE wechat_settings_changes; PRAGMA user_version=21; PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; INSERT INTO accounts VALUES('owned-v21','settings WAL fixture','2026-11-14');").unwrap();
+    old.execute_batch("DROP TABLE receive_author_history; DROP TABLE receive_author_pending; DROP TABLE wechat_settings_changes; PRAGMA user_version=21; PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; INSERT INTO accounts VALUES('owned-v21','settings WAL fixture','2026-11-14');").unwrap();
     let repo = SqliteRepository::open(&path).unwrap();
     assert_eq!(repo.accounts().unwrap()[0].label, "settings WAL fixture");
     assert_eq!(
@@ -166,7 +166,7 @@ fn v16_received_voice_upgrade_preserves_encrypted_recovery_and_creates_verified_
     let account = repo.register_account("owned-v16").unwrap().id;
     drop(repo);
     let old = Connection::open(&path).unwrap();
-    old.execute_batch("DROP TABLE receive_author_pending; DROP TABLE wechat_settings_changes; DROP TABLE received_video_assets; DROP TABLE received_file_assets; DROP TABLE received_voice_assets; PRAGMA user_version=16; PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;").unwrap();
+    old.execute_batch("DROP TABLE receive_author_history; DROP TABLE receive_author_pending; DROP TABLE wechat_settings_changes; DROP TABLE received_video_assets; DROP TABLE received_file_assets; DROP TABLE received_voice_assets; PRAGMA user_version=16; PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;").unwrap();
     old.execute("INSERT INTO receive_recovery_windows(account_id,id,summary,wrapped_key,nonce,ciphertext) VALUES(?1,'owned','opaque',x'0102',zeroblob(12),x'0304')",[&account]).unwrap();
     let repo = SqliteRepository::open(&path).unwrap();
     assert!(repo.files(&account).unwrap().is_empty());
@@ -235,7 +235,7 @@ fn v15_received_image_upgrade_preserves_encrypted_recovery_and_creates_verified_
     let account = repo.register_account("owned-v15").unwrap().id;
     drop(repo);
     let old = Connection::open(&path).unwrap();
-    old.execute_batch("DROP TABLE receive_author_pending; DROP TABLE wechat_settings_changes; DROP TABLE received_video_assets; DROP TABLE received_file_assets; DROP TABLE received_voice_assets; DROP TABLE received_image_assets; PRAGMA user_version=15; PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;").unwrap();
+    old.execute_batch("DROP TABLE receive_author_history; DROP TABLE receive_author_pending; DROP TABLE wechat_settings_changes; DROP TABLE received_video_assets; DROP TABLE received_file_assets; DROP TABLE received_voice_assets; DROP TABLE received_image_assets; PRAGMA user_version=15; PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;").unwrap();
     old.execute("INSERT INTO receive_recovery_windows(account_id,id,summary,wrapped_key,nonce,ciphertext) VALUES(?1,'owned','opaque',x'0102',zeroblob(12),x'0304')",[&account]).unwrap();
     let repo = SqliteRepository::open(&path).unwrap();
     assert!(repo.files(&account).unwrap().is_empty());
@@ -304,7 +304,7 @@ fn v14_file_upgrade_preserves_encrypted_recovery_and_creates_verified_backup() {
     let account = repo.register_account("owned-v14").unwrap().id;
     drop(repo);
     let old = Connection::open(&path).unwrap();
-    old.execute_batch("DROP TABLE receive_author_pending; DROP TABLE wechat_settings_changes; DROP TABLE received_video_assets; DROP TABLE received_file_assets; DROP TABLE received_voice_assets; DROP TABLE received_image_assets; DROP TABLE file_assets; PRAGMA user_version=14; PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;").unwrap();
+    old.execute_batch("DROP TABLE receive_author_history; DROP TABLE receive_author_pending; DROP TABLE wechat_settings_changes; DROP TABLE received_video_assets; DROP TABLE received_file_assets; DROP TABLE received_voice_assets; DROP TABLE received_image_assets; DROP TABLE file_assets; PRAGMA user_version=14; PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;").unwrap();
     old.execute("INSERT INTO receive_recovery_windows(account_id,id,summary,wrapped_key,nonce,ciphertext) VALUES(?1,'owned','opaque',x'0102',zeroblob(12),x'0304')",[&account]).unwrap();
     let repo = SqliteRepository::open(&path).unwrap();
     assert!(repo.files(&account).unwrap().is_empty());
@@ -373,7 +373,7 @@ fn v13_image_upgrade_preserves_encrypted_recovery_and_creates_verified_backup() 
     let account = repo.register_account("owned-v13").unwrap().id;
     drop(repo);
     let old = Connection::open(&path).unwrap();
-    old.execute_batch("DROP TABLE receive_author_pending; DROP TABLE wechat_settings_changes; DROP TABLE received_video_assets; DROP TABLE received_file_assets; DROP TABLE received_voice_assets; DROP TABLE received_image_assets; DROP TABLE file_assets; DROP TABLE image_assets; PRAGMA user_version=13; PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;").unwrap();
+    old.execute_batch("DROP TABLE receive_author_history; DROP TABLE receive_author_pending; DROP TABLE wechat_settings_changes; DROP TABLE received_video_assets; DROP TABLE received_file_assets; DROP TABLE received_voice_assets; DROP TABLE received_image_assets; DROP TABLE file_assets; DROP TABLE image_assets; PRAGMA user_version=13; PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;").unwrap();
     old.execute("INSERT INTO receive_recovery_windows(account_id,id,summary,wrapped_key,nonce,ciphertext) VALUES(?1,'owned','opaque',x'0102',zeroblob(12),x'0304')",[&account]).unwrap();
     let repo = SqliteRepository::open(&path).unwrap();
     assert!(repo.images(&account).unwrap().is_empty());
@@ -442,7 +442,7 @@ fn v12_recovery_upgrade_backs_up_wal_and_preserves_receive() {
     let account = repo.register_account("owned-v12").unwrap().id;
     drop(repo);
     let old = Connection::open(&path).unwrap();
-    old.execute_batch("DROP TABLE receive_author_pending; DROP TABLE wechat_settings_changes; DROP TABLE received_video_assets; DROP TABLE received_file_assets; DROP TABLE received_voice_assets; DROP TABLE received_image_assets; DROP TABLE file_assets; DROP TABLE image_assets; DROP TABLE receive_recovery_windows; PRAGMA user_version=12; PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;").unwrap();
+    old.execute_batch("DROP TABLE receive_author_history; DROP TABLE receive_author_pending; DROP TABLE wechat_settings_changes; DROP TABLE received_video_assets; DROP TABLE received_file_assets; DROP TABLE received_voice_assets; DROP TABLE received_image_assets; DROP TABLE file_assets; DROP TABLE image_assets; DROP TABLE receive_recovery_windows; PRAGMA user_version=12; PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;").unwrap();
     old.execute(
         "INSERT INTO receive_streams(account_id,cursor) VALUES(?1,'owned-encrypted-cursor')",
         [&account],
@@ -946,7 +946,7 @@ fn v17_received_file_upgrade_preserves_encrypted_recovery_and_creates_verified_b
     let account = repo.register_account("owned-v17").unwrap().id;
     drop(repo);
     let old = Connection::open(&path).unwrap();
-    old.execute_batch("DROP TABLE receive_author_pending; DROP TABLE wechat_settings_changes; DROP TABLE received_file_assets; DROP TABLE received_video_assets; PRAGMA user_version=17; PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;").unwrap();
+    old.execute_batch("DROP TABLE receive_author_history; DROP TABLE receive_author_pending; DROP TABLE wechat_settings_changes; DROP TABLE received_file_assets; DROP TABLE received_video_assets; PRAGMA user_version=17; PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;").unwrap();
     old.execute("INSERT INTO receive_recovery_windows(account_id,id,summary,wrapped_key,nonce,ciphertext) VALUES(?1,'owned','opaque',x'0102',zeroblob(12),x'0304')",[&account]).unwrap();
     let repo = SqliteRepository::open(&path).unwrap();
     assert!(repo.files(&account).unwrap().is_empty());
@@ -1015,7 +1015,7 @@ fn v18_received_video_upgrade_preserves_encrypted_recovery_and_creates_verified_
     let account = repo.register_account("owned-v18").unwrap().id;
     drop(repo);
     let old = Connection::open(&path).unwrap();
-    old.execute_batch("DROP TABLE receive_author_pending; DROP TABLE wechat_settings_changes; DROP TABLE received_video_assets; PRAGMA user_version=18; PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;").unwrap();
+    old.execute_batch("DROP TABLE receive_author_history; DROP TABLE receive_author_pending; DROP TABLE wechat_settings_changes; DROP TABLE received_video_assets; PRAGMA user_version=18; PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;").unwrap();
     old.execute("INSERT INTO receive_recovery_windows(account_id,id,summary,wrapped_key,nonce,ciphertext) VALUES(?1,'owned','opaque',x'0102',zeroblob(12),x'0304')",[&account]).unwrap();
     let repo = SqliteRepository::open(&path).unwrap();
     assert!(repo.files(&account).unwrap().is_empty());

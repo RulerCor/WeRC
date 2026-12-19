@@ -439,6 +439,13 @@ fn incoming_group_author_matches_the_same_peer_across_groups_and_never_uses_the_
             "wechat_message_database",
         ),
         (
+            "owned-a@chatroom",
+            "9007199254741241",
+            false,
+            Some("owned-sender-0"),
+            "wechat_message_database",
+        ),
+        (
             "owned-sender-1",
             "9007199254741242",
             false,
@@ -454,7 +461,7 @@ fn incoming_group_author_matches_the_same_peer_across_groups_and_never_uses_the_
         ),
         (
             "owned-a@chatroom",
-            "9007199254741241",
+            "9007199254741240",
             true,
             None,
             "unknown",
@@ -507,7 +514,7 @@ fn incoming_group_author_matches_the_same_peer_across_groups_and_never_uses_the_
             .iter()
             .filter(|e| e.event_type == "receive.author_updated")
             .count(),
-        2
+        3
     );
     f.reader.legacy_sender.store(true, Ordering::SeqCst);
     f.app.step_backfill_local(&f.account).unwrap();
@@ -516,6 +523,143 @@ fn incoming_group_author_matches_the_same_peer_across_groups_and_never_uses_the_
     assert_eq!(
         recovered["data"][0]["rows"][0]["author"],
         serde_json::json!({"id":null,"source":"unknown"})
+    );
+}
+
+#[test]
+fn same_name_group_authors_have_distinct_database_usernames() {
+    use werc_domain::receive::{ReceivedRoute, ReceivedText};
+    let f = Fixture::new();
+    let view = f.prepare().unwrap();
+    let login = f.reader.context.lock().unwrap().sender_id.clone();
+    let group = "owned-author-names@chatroom";
+    let members = f
+        .app
+        .live_group_members_local(
+            &f.account,
+            &view.view_id,
+            group,
+            None,
+            "owned-author-same-names",
+        )
+        .unwrap();
+    assert_eq!(members.rows[0].nickname, members.rows[1].nickname);
+    assert!(members.rows[0].nickname.is_some());
+    assert_ne!(
+        members.rows[0].anchor.username,
+        members.rows[1].anchor.username
+    );
+    for (index, row) in members.rows.iter().take(2).enumerate() {
+        *f.reader.quote_observation.lock().unwrap() = Some((
+            ReceivedRoute {
+                sender: group.into(),
+                receiver: login.clone(),
+                conversation: group.into(),
+            },
+            ReceivedText {
+                sequence: index as u64 + 1,
+                native_message_id: (9007199254741242_u64 - index as u64).to_string(),
+                text: "same visible nickname and message".into(),
+                message_type: 1,
+                metadata: None,
+            },
+        ));
+        assert!(f.app.receive_once_local(&f.account).unwrap().stored);
+        assert!(f.app.step_receive_author_local(&f.account).unwrap());
+        let observed = f
+            .app
+            .received_texts_local(&f.account, index as i64, 1)
+            .unwrap();
+        assert_eq!(observed[0].author.id, row.anchor.username);
+    }
+}
+
+#[test]
+fn historical_group_author_resumes_after_upgrade_and_reconnect_with_a_removed_shard() {
+    use werc_domain::receive::{ReceivedRoute, ReceivedText};
+    let f = Fixture::new();
+    let missing = f.database.with_file_name("message_1.db");
+    std::fs::copy(&f.database, &missing).unwrap();
+    *f.reader.auto_sources.lock().unwrap() = vec![missing.to_str().unwrap().into()];
+    f.app.discover_backfill_sources_local(&f.account).unwrap();
+    f.prepare().unwrap();
+    assert_eq!(
+        f.app
+            .backfill_status_local(&f.account)
+            .unwrap()
+            .source_count,
+        2
+    );
+    std::fs::remove_file(missing).unwrap();
+    let login = f.reader.context.lock().unwrap().sender_id.clone();
+    let group = "owned-author-echo@chatroom";
+    *f.reader.quote_observation.lock().unwrap() = Some((
+        ReceivedRoute {
+            sender: login.clone(),
+            receiver: group.into(),
+            conversation: group.into(),
+        },
+        ReceivedText {
+            sequence: 1,
+            native_message_id: u64::MAX.to_string(),
+            text: "owned-false-author:\nexample".into(),
+            message_type: 1,
+            metadata: None,
+        },
+    ));
+    assert!(f.app.receive_once_local(&f.account).unwrap().stored);
+    let cursor = f.repo.receive_cursor(&f.account).unwrap();
+    let row = &f.app.received_texts_local(&f.account, 0, 1).unwrap()[0];
+    assert!(row.author.id.is_none());
+    let path = f.directory.join("state.sqlite3");
+    let db = rusqlite::Connection::open(&path).unwrap();
+    db.execute_batch(
+        "DELETE FROM receive_author_pending;
+         DROP INDEX receive_author_due;
+         ALTER TABLE receive_author_pending DROP COLUMN historical;
+         CREATE INDEX receive_author_due ON receive_author_pending(account_id,retry_at,position);
+         DROP TABLE receive_author_history;
+         PRAGMA user_version=25;",
+    )
+    .unwrap();
+    drop(db);
+    let repo = Arc::new(SqliteRepository::open(&path).unwrap());
+    let upgraded = Application::new(repo.clone(), f.reader.clone());
+    upgraded
+        .queue_receive_author_history_local(&f.account)
+        .unwrap();
+    f.reader.context.lock().unwrap().epoch = "owned-reattached".into();
+    let reconnected = Application::new(repo.clone(), f.reader.clone());
+    assert!(reconnected.step_receive_author_local(&f.account).unwrap());
+    let after = reconnected
+        .locate_received_message_local(&f.account, group, "-1")
+        .unwrap();
+    assert_eq!(after.author.id.as_deref(), Some(login.as_str()));
+    assert_eq!(after.position, row.position);
+    assert_eq!(
+        after.payload.message.native_message_id,
+        u64::MAX.to_string()
+    );
+    assert_eq!(repo.receive_cursor(&f.account).unwrap(), cursor);
+    assert!(
+        reconnected
+            .received_texts_local(&f.account, row.position, 1)
+            .unwrap()
+            .is_empty()
+    );
+    reconnected
+        .queue_receive_author_history_local(&f.account)
+        .unwrap();
+    assert!(!reconnected.step_receive_author_local(&f.account).unwrap());
+    let events = repo.events(0, &f.account, 100).unwrap();
+    let updates = events
+        .iter()
+        .filter(|e| e.event_type == "receive.author_updated")
+        .collect::<Vec<_>>();
+    assert_eq!(updates.len(), 1);
+    assert_eq!(
+        updates[0].payload,
+        serde_json::json!({"position": row.position})
     );
 }
 

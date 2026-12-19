@@ -183,19 +183,14 @@ impl MessageAuthor {
         let Some(route) = payload.route.as_ref().filter(|route| {
             route.valid_for(&payload.sender_id)
                 && route.conversation == payload.target_id
-                && route.receiver == payload.sender_id
                 && route.conversation != payload.sender_id
         }) else {
             return Self::default();
         };
         if crate::live::is_group_account(&route.conversation) {
-            Self::from_database(
-                payload
-                    .group_author_id
-                    .as_deref()
-                    .filter(|id| *id != payload.sender_id),
-            )
-        } else if author_username(&route.conversation)
+            Self::from_database(payload.group_author_id.as_deref())
+        } else if route.receiver == payload.sender_id
+            && author_username(&route.conversation)
             && !matches!(
                 route.conversation.as_str(),
                 "weixin" | "fmessage" | "filehelper"

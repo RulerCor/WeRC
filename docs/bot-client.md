@@ -120,7 +120,7 @@ members为1至8个不同的精确账号，不接受昵称或@所有人。客户�
 {"author":{"id":"wxid_example_member","source":"wechat_message_database"}}
 ```
 
-实时群消息按当前账号、群会话及完整服务器消息 ID 匹配已登记的只读消息库，由该行的 `real_sender_id → Name2Id.user_name` 确认发言人。ID 是同账号下私聊对端所用的微信用户名，跨群保持一致。实时入站私聊对端的来源为 `wechat_private_conversation`；补读作者直接来自对应库记录，来源为 `wechat_message_database`。群消息先保存并发出 `message.received`，初次读取可能是 `{"id":null,"source":"unknown"}`。后台对该位置有限次重试；确认后更新同一条记录，不重复投递 `message.received`。已保存且未排队的旧记录不会自动重新核验。不要使用 `payload.route.sender`、登录账号、昵称或正文猜测群成员。
+实时群消息按当前账号、群会话及完整服务器消息 ID 匹配已登记的只读消息库，由该行的 `real_sender_id → Name2Id.user_name` 确认发言人，自己账号的群消息回显也使用此规则。ID 是同账号下私聊对端所用的微信用户名，跨群保持一致。实时入站私聊对端的来源为 `wechat_private_conversation`；补读作者直接来自对应库记录，来源为 `wechat_message_database`。群消息先保存并发出 `message.received`，初次读取可能是 `{"id":null,"source":"unknown"}`。后台会重试新观测，并分批核验升级前的历史观测。确认后更新原记录，保留消息位置和游标，不重新投递 `message.received`。证据缺失或冲突时保持 `unknown`。不要使用 `payload.route.sender`、登录账号、昵称或正文猜测群成员。
 
 需要接收作者更新的客户端可订阅 `GET /api/v1/events/stream` 或轮询 `GET /api/v1/events`（`events:read` 和该账号权限）。`receive.author_updated` 的 `payload.position` 是被更新的消息位置，不是平台事件游标，也不含作者 ID；再用 `GET /api/v1/messages/native?account_id=...&after=<position-1>&limit=1`（`messages:read`）回读，并核对返回的 `position`。MCP 的 `get_messages` 从同一已更新记录读取。
 

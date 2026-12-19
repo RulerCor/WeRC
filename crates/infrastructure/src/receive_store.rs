@@ -14,6 +14,48 @@ fn cursor(c: &Connection, account: &str) -> AppResult<Option<ReceiveCursor>> {
         .map(|v| serde_json::from_str(&v).map_err(|_| AppError::internal()))
         .transpose()
 }
+
+fn read_received_text(
+    account: &str,
+    r: &rusqlite::Row<'_>,
+) -> rusqlite::Result<(i64, ProtectedReceivedText)> {
+    if r.get_ref(2)?.as_blob()?.len() > 16384
+        || r.get_ref(3)?.as_blob()?.len() != 12
+        || r.get_ref(4)?.as_blob()?.len() > 131072
+    {
+        return Err(rusqlite::Error::InvalidQuery);
+    }
+    Ok((
+        r.get(0)?,
+        ProtectedReceivedText {
+            account_id: account.into(),
+            id: r.get(1)?,
+            wrapped_key: r.get(2)?,
+            nonce: r.get(3)?,
+            ciphertext: r.get(4)?,
+            content_digest: r.get(5)?,
+        },
+    ))
+}
+
+fn require_author_revision(tx: &Connection, account: &str, revision: i64) -> AppResult<()> {
+    crate::current_store::require_current(tx, account)?;
+    let active: bool = tx
+        .query_row(
+            "SELECT revision=?1 FROM current_connection WHERE singleton=1",
+            [revision],
+            |r| r.get(0),
+        )
+        .map_err(|_| AppError::internal())?;
+    if !active {
+        return Err(AppError::new(
+            "RECEIVE_CONTEXT_CHANGED",
+            "作者核验期间连接已变化",
+        ));
+    }
+    Ok(())
+}
+
 impl SqliteRepository {
     pub(crate) fn native_identity_store(&self, account: &str) -> AppResult<Option<String>> {
         self.connection()?
@@ -185,20 +227,7 @@ impl SqliteRepository {
         let tx = c
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
             .map_err(|_| AppError::internal())?;
-        crate::current_store::require_current(&tx, account)?;
-        let active: bool = tx
-            .query_row(
-                "SELECT revision=?1 FROM current_connection WHERE singleton=1",
-                [revision],
-                |r| r.get(0),
-            )
-            .map_err(|_| AppError::internal())?;
-        if !active {
-            return Err(AppError::new(
-                "RECEIVE_CONTEXT_CHANGED",
-                "作者核验期间连接已变化",
-            ));
-        }
+        require_author_revision(&tx, account, revision)?;
         if let Some(retry_at) = retry_at {
             tx.execute("UPDATE receive_author_pending SET retry_at=?3,attempts=attempts+1 WHERE account_id=?1 AND position=?2",params![account,position,retry_at]).map_err(|_| AppError::internal())?;
         } else {
@@ -214,6 +243,76 @@ impl SqliteRepository {
                     return Err(AppError::internal());
                 }
                 tx.execute("INSERT INTO events(account_id,event_type,occurred_at,payload) VALUES(?1,'receive.author_updated',?2,?3)",params![account,Utc::now().to_rfc3339(),serde_json::json!({"position":position}).to_string()]).map_err(|_|AppError::internal())?;
+            }
+        }
+        tx.commit().map_err(|_| AppError::internal())
+    }
+
+    pub(crate) fn receive_author_history_store(
+        &self,
+        account: &str,
+    ) -> AppResult<Option<(i64, Vec<(i64, ProtectedReceivedText)>)>> {
+        let c = self.connection()?;
+        let through: Option<i64> = c
+            .query_row(
+                "SELECT through_position FROM receive_author_history
+                 WHERE account_id=?1 AND through_position>0 AND NOT EXISTS(
+                     SELECT 1 FROM receive_author_pending WHERE account_id=?1 AND historical=1
+                     LIMIT 1 OFFSET 63
+                 )",
+                [account],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|_| AppError::internal())?;
+        let Some(through) = through else {
+            return Ok(None);
+        };
+        let mut statement = c
+            .prepare(
+                "SELECT position,id,wrapped_key,nonce,ciphertext,content_digest
+                 FROM received_texts WHERE account_id=?1 AND position<=?2
+                 ORDER BY position DESC LIMIT 64",
+            )
+            .map_err(|_| AppError::internal())?;
+        let rows = statement
+            .query_map(params![account, through], |r| {
+                read_received_text(account, r)
+            })
+            .map_err(|_| AppError::internal())?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|_| AppError::internal())?;
+        Ok(Some((through, rows)))
+    }
+
+    pub(crate) fn queue_receive_author_history_store(
+        &self,
+        account: &str,
+        revision: i64,
+        through: i64,
+        next: i64,
+        positions: &[i64],
+    ) -> AppResult<()> {
+        let mut c = self.connection()?;
+        let tx = c
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(|_| AppError::internal())?;
+        require_author_revision(&tx, account, revision)?;
+        let changed = tx.execute(
+            "UPDATE receive_author_history SET through_position=?3 WHERE account_id=?1 AND through_position=?2",
+            params![account, through, next],
+        ).map_err(|_| AppError::internal())?;
+        if changed == 1 {
+            let now = Utc::now().timestamp();
+            let mut insert = tx.prepare(
+                "INSERT INTO receive_author_pending(position,account_id,retry_at,historical)
+                 SELECT position,account_id,?3,1 FROM received_texts WHERE account_id=?1 AND position=?2
+                 ON CONFLICT(position) DO NOTHING",
+            ).map_err(|_| AppError::internal())?;
+            for position in positions {
+                insert
+                    .execute(params![account, position, now])
+                    .map_err(|_| AppError::internal())?;
             }
         }
         tx.commit().map_err(|_| AppError::internal())
@@ -260,23 +359,7 @@ impl SqliteRepository {
         let mut statement = c.prepare(sql).map_err(|_| AppError::internal())?;
         statement
             .query_map(params![account, after, limit], |r| {
-                if r.get_ref(2)?.as_blob()?.len() > 16384
-                    || r.get_ref(3)?.as_blob()?.len() != 12
-                    || r.get_ref(4)?.as_blob()?.len() > 131072
-                {
-                    return Err(rusqlite::Error::InvalidQuery);
-                }
-                Ok((
-                    r.get(0)?,
-                    ProtectedReceivedText {
-                        account_id: account.into(),
-                        id: r.get(1)?,
-                        wrapped_key: r.get(2)?,
-                        nonce: r.get(3)?,
-                        ciphertext: r.get(4)?,
-                        content_digest: r.get(5)?,
-                    },
-                ))
+                read_received_text(account, r)
             })
             .map_err(|_| AppError::internal())?
             .collect::<Result<Vec<_>, _>>()
