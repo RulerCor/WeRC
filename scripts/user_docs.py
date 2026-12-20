@@ -8,7 +8,9 @@ ROOT = Path(__file__).resolve().parent.parent
 README = f'''WeRC v{VERSION}
 Windows 10 1903+ / Windows 11 x64
 
-运行 werc-desktop.exe，跟随首次全屏引导连接微信；需要 Bot 时授权并复制连接配置。
+运行 werc-desktop.exe，跟随首次全屏引导连接微信。需要 Bot 时授权并复制连接配置。
+按 Ctrl+K 查找功能。使用“发送队列 → 任务记录”核对发送状态。
+Press Ctrl+K to find a feature. Check send status in the task history.
 应用密码默认关闭，可在设置中自行开启。
 请保留完整程序目录。缺少 WebView2 时，运行随包 WebView2RuntimeInstaller.exe。
 请自行下载并安装微信；原生收发支持 4.2.1.11（推荐）、4.2.0.53、4.2.0.52、4.1.15.13 和 4.1.13.7 的匹配 x64 构建，具体能力以连接检测结果为准。
@@ -20,7 +22,8 @@ API 文档：API接口文档.html（离线可看）、bot-client.md、openapi.js
 '''
 PACKAGE_README = f'''WeRC v{VERSION}
 
-解压完整目录后，双击「启动WeRC.cmd」；首次跟随全屏引导连接微信。
+解压完整目录后，双击「启动WeRC.cmd」，首次跟随全屏引导连接微信。
+按 Ctrl+K 查找功能。 / Press Ctrl+K to find a feature.
 资料保存在本启动脚本旁的 ReviewData 文件夹中，更新前请备份并保留。
 应用密码默认关闭，需要时可在设置中开启。
 请自行下载并安装微信。原生收发支持 4.2.1.11（推荐）、4.2.0.53、4.2.0.52、4.1.15.13 和 4.1.13.7 的匹配 x64 构建。

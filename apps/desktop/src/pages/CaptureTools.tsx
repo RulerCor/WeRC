@@ -1,3 +1,4 @@
+import {notifyRecordsChanged} from '../lib/library';
 import {isPrivateAccount} from '../lib/contact-category';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {PosterExport} from '../components/PosterExport';
@@ -41,7 +42,7 @@ export function CaptureTools({accountId,id,disabled,viewId,onLocate}:{accountId:
         const result=await command<{rows:number;saved_path:string;skipped_identical:boolean}>('capture_export',{accountId,id,format,path:path||`WeRC-资料-${new Date().toISOString().replace(/[:.]/g,'-')}.${captureExtension(format)}`,conflictPolicy,options:{filter:filter(),xlsx_columns:columns,display_name:displayName,media_kinds:mediaKinds,include_transcripts:transcripts,include_avatars:avatars,redact_identifiers:redact,omit_text:omit,replacements:pairs,text_template:template||null},requestId});
         if(g===generation.current){setSavedPath(result.saved_path??'');setReplaceConfirmed(false);setNotice(result.skipped_identical?`已有文件内容相同，保留原文件（${result.rows} 条）。`:`已导出 ${result.rows} 条。${result.saved_path?'文件已保存，可定位查看。':'相对文件名保存到系统下载目录。'}`);}
       }
-      if(action==='save'&&report){await command('library_save',{accountId,category:'report',id:null,revision:0,entry:{title:`${year||'全部时间'}聊天统计 · ${new Date().toLocaleDateString()}`,text:JSON.stringify(report,null,2),tags:[year?'年度报告':'聊天统计'],source:`补读任务 ${id}`}});if(g===generation.current)setNotice('报告已保存到资料库。');}
+      if(action==='save'&&report){await command('library_save',{accountId,category:'report',id:null,revision:0,entry:{title:`${year||'全部时间'}聊天统计 · ${new Date().toLocaleDateString()}`,text:JSON.stringify(report,null,2),tags:[year?'年度报告':'聊天统计'],source:`补读任务 ${id}`}});notifyRecordsChanged(accountId,'report');if(g===generation.current)setNotice('报告已保存到资料库。');}
     }catch(e){if(g===generation.current)setError(String(e));}finally{if(g===generation.current){request.current=null;setBusy(false);}}
   }
   function counts(label:string,values:Record<string,number>){return <details className="local-tools"><summary>{label}</summary><table><thead><tr><th>项目</th><th>消息数</th></tr></thead><tbody>{Object.entries(values).sort((a,b)=>b[1]-a[1]).map(([key,count])=><tr key={key}><td style={{overflowWrap:'anywhere'}}>{key}</td><td>{count}</td></tr>)}</tbody></table></details>;}

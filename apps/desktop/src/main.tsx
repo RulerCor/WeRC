@@ -1,10 +1,15 @@
-import './archive.css';
 import React from 'react';
 import ReactDOM from 'react-dom/client';
-import './assets/endfield.css';
 import App from './App';
 import './styles.css';
-import './motion.css';
-import './usability.css';
+import './archive.css';
 import './workbench.css';
-ReactDOM.createRoot(document.getElementById('root')!).render(<React.StrictMode><App /></React.StrictMode>);
+import './usability.css';
+import './pages/tools.css';
+import './motion.css';
+
+ReactDOM.createRoot(document.getElementById('root')!).render(
+  <React.StrictMode>
+    <App />
+  </React.StrictMode>,
+);

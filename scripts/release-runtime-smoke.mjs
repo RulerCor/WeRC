@@ -9,8 +9,9 @@ import {setTimeout as sleep} from 'node:timers/promises';
 const root=resolve(import.meta.dirname,'..'),mode=process.argv[2];
 const version=JSON.parse(await readFile(join(root,'package.json'),'utf8')).version;
 assert.ok(['portable','installer'].includes(mode));
-const executable=mode==='portable'?join(root,`target/release-stage/WeRC-v${version}/werc-desktop.exe`):process.argv[3];
-assert.ok(executable);
+const selected=mode==='portable'?join(root,`target/release-stage/WeRC-v${version}/werc-desktop.exe`):process.argv[3];
+assert.ok(selected);
+const executable=resolve(selected);
 const audit=join(root,`target/release-audit/WeRC-v${version}`),profile=join(audit,'owned-profiles',mode+'-'+Date.now());
 await mkdir(profile,{recursive:true});
 const scratch=join(profile,'临时 转写');await mkdir(scratch,{recursive:true});
@@ -68,27 +69,44 @@ try{
  if(mode==='portable'){
   console.log('Testing owned audio with shipped default model');
   const account=await cdp.invoke('register_account',{label:'自动化测试：隔离发行验收'});
-  const bytes=[...await readFile(join(root,'target/voice-validation-20261111/automation-test-native-voice.wav'))];
+  const sample=process.env.WERC_SMOKE_AUDIO??join(root,'target/fixtures/voice.wav');
+  const bytes=[...await readFile(sample)];
   const asset=await cdp.invoke('upload_audio',{accountId:account.id,bytes});
   const transcript=await cdp.invoke('transcribe_audio',{accountId:account.id,source:{kind:'uploaded',asset_id:asset.id},model:'tiny',language:'zh',requestId:'release-owned-asr'});
   assert.ok(transcript.text.trim());checks.push('actual-default-asr-transcription');
   await cdp.invoke('diagnostic_frontend_error',{code:'FRONTEND_ERROR'});assert.ok((await cdp.invoke('diagnostic_report')).log_records.some(r=>r.code==='FRONTEND_ERROR'));
  }
  await until(()=>cdp.evaluate(`Boolean(document.querySelector('[aria-label="主导航"]'))`),'frontend');
- await cdp.evaluate(`document.querySelector('[aria-label="收起使用指南"]')?.click()`);
+ await cdp.evaluate(`document.querySelector('[aria-label="刷新状态"]').click()`);
+ await until(()=>cdp.evaluate(`document.querySelector('[aria-label="刷新状态"]')?.getAttribute('aria-busy')==='false'`),'refresh');
  for(const width of [1200,390]){
   await cdp.call('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false});
-  await cdp.evaluate(`document.querySelector('details.nav-tools').open=true`);
-  for(const label of ['设置','Bot 接入','发送队列','连接','能力','音频','资料库']){
-   await cdp.evaluate(`document.querySelector('nav [aria-label="${label}"]').click()`);await sleep(250);
-   const layout=await cdp.evaluate(`({overflow:document.documentElement.scrollWidth>window.innerWidth+2,text:document.body.innerText})`);
+  await until(()=>cdp.evaluate(`innerWidth===${width}`),'viewport');
+  for(const label of ['会话','Bot 接入','发送队列','连接','能力','音频','资料库','设置']){
+   const nav = width===390 ? 'dialog[open].mobile-nav nav' : 'aside.sidebar nav';
+   if(width===390){
+    await cdp.evaluate(`document.querySelector('[aria-label="打开导航"]').click()`);
+    await until(()=>cdp.evaluate(`!!document.querySelector('${nav}')`),'navigation drawer');
+   }
+   const button=`${nav} [aria-label="${label}"]`;
+   assert.ok(await cdp.evaluate(`document.querySelector('${button}')?.getClientRects().length>0`),label);
+   await cdp.evaluate(`document.querySelector('${button}').click()`);
+   await until(()=>cdp.evaluate(`document.querySelector('.topbar h1')?.textContent==='${label}' && !document.querySelector('dialog[open]')`),label);
+   await sleep(250);
+   const layout=await cdp.evaluate(`(()=>{
+     const elements = [document.documentElement, document.querySelector('.desk-page:not([hidden])'), document.querySelector('.topbar')];
+     return {overflow:elements.some(node=>!node||node.scrollWidth>node.clientWidth+2),text:document.body.innerText};
+   })()`);
    assert.equal(layout.overflow,false,`${label} overflow at ${width}`);
    assert.ok(!/\bDEV\b|开发中|正常环境开发版|foundation_development/.test(layout.text),label);
   }
-  await cdp.evaluate(`document.querySelector('nav [aria-label="设置"]').click()`);await sleep(250);
+  await cdp.evaluate(`window.dispatchEvent(new KeyboardEvent('keydown',{key:'k',ctrlKey:true,cancelable:true}))`);
+  await until(()=>cdp.evaluate(`document.activeElement?.getAttribute('role')==='combobox' && !!document.querySelector('.command-menu[open] [aria-selected=true]')`),'find feature');
+  await cdp.evaluate(`document.querySelector('[aria-label="关闭查找"]').click()`);
+  await until(()=>cdp.evaluate(`!document.querySelector('.command-menu')`),'close feature search');
   const shot=await cdp.call('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});await writeFile(join(audit,`${mode}-${width}.png`),Buffer.from(shot.data,'base64'));
  }
- checks.push('responsive-1200-390','final-ui-version-and-labels');
+ checks.push('responsive-1200-390','navigation-and-search','final-ui-version-and-labels');
  const updates=await cdp.invoke('update_status');assert.equal(updates.configured,false);assert.equal(updates.current_version,version);
  await quit();
  // Reopen the same final binary/profile to verify preferences and encrypted store persist.

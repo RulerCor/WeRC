@@ -4,16 +4,17 @@ import {HelpTip} from '../components/HelpTip';
 interface Status {source_count:number;pending_sources:number;pages:number;rows:number;observed_through:number|null;errors:string[]}
 interface Row {id:string;username:string;message:{timestamp:number;text:string|null;message_type:string;server_id:string|null}}
 interface Page {data:{position:number;rows:Row[]}[];next:number;has_more:boolean;status:Status}
-export function BackfillRecovery({accountId}:{accountId:string}) {
+export function BackfillRecovery({accountId,active=true}:{accountId:string;active?:boolean}) {
   const [status,setStatus]=useState<Status|null>(null),[open,setOpen]=useState(false),[page,setPage]=useState<Page|null>(null);
   const [busy,setBusy]=useState(false),[error,setError]=useState('');
   const [previous,setPrevious]=useState<number[]>([]),[after,setAfter]=useState(0);
   const generation=useRef(0);
-  useEffect(()=>{let alive=true,pending=false;const refresh=async()=>{
+  useEffect(()=>{if(!active)return;let alive=true,pending=false;const refresh=async()=>{
     if(pending||!desktopAvailable)return;pending=true;
     try {const value=await command<Status>('native_backfill_status',{accountId});if(alive)setStatus(value);}
     catch(e){if(alive)setError(e instanceof Error?e.message:String(e));}finally{pending=false;}
-  };void refresh();const timer=window.setInterval(()=>void refresh(),5000);return()=>{alive=false;generation.current++;window.clearInterval(timer);};},[accountId]);
+  };void refresh();const timer=window.setInterval(()=>void refresh(),5000);return()=>{alive=false;window.clearInterval(timer);};},[accountId,active]);
+  useEffect(()=>()=>{generation.current++;},[accountId]);
   async function load(cursor:number,history:number[]) {
     const stamp=++generation.current;setBusy(true);setError('');
     try {const value=await command<Page>('native_backfill_page',{accountId,after:cursor});if(stamp===generation.current){setPage(value);setStatus(value.status);setAfter(cursor);setPrevious(history);}}

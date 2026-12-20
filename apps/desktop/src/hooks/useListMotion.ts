@@ -2,9 +2,10 @@ import {useEffect} from 'react';
 import {motionAllowed} from '../lib/motion';
 
 // 只观察本地管理列表；不克隆已删除节点，不保留聊天、令牌正文或密码输入。
-export function useListMotion() {
+export function useListMotion(enabled:boolean) {
   useEffect(()=>{
-    const selector='.account-list,.audio-list,.operation-list,.history-sources';
+    if(!enabled)return;
+    const selector='.account-list,.audio-tracks,.operation-list,.history-sources';
     const tracked=new Map<Element,Map<Element,number>>();
     const animations=new Map<Element,Animation>();
     const main=document.querySelector('main');
@@ -67,5 +68,5 @@ export function useListMotion() {
     });
     observer.observe(main,{childList:true,subtree:true});
     return ()=>{observer.disconnect();reset();};
-  },[]);
+  },[enabled]);
 }

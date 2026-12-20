@@ -1,40 +1,470 @@
-import {MomentPreservation} from './MomentPreservation';
-import {Articles} from './Articles';
-import {useEffect,useRef,useState} from 'react';
-import {command,desktopAvailable} from '../lib/desktop';
-import type {Workbench} from '../hooks/useWorkbench';
-import {HelpTip} from '../components/HelpTip';
-import {CapturePanel} from './CapturePanel';
-import {LibraryBackup} from './LibraryBackup';
-import {ExportPlans} from './ExportPlans';
-import {CaptureChangeHistory} from './CaptureEdits';
-type Category='favorite'|'note'|'article'|'template'|'transcript'|'report';
-interface Item {header:{id:string;revision:number;kind:Category};entry:{title:string;text:string;tags:string[];source:string|null;transcript?:{model:string;language:string;text:string;segments:{from_ms:number;until_ms:number;text:string}[]}|null}}
-const categories:Record<Category,string>={favorite:'本地收藏',note:'笔记与记录',article:'文章资料',template:'文本模板',transcript:'语音转写稿',report:'已保存报告'};
-const empty=():Item['entry']=> ({title:'',text:'',tags:[] as string[],source:null as string|null});
-export function Library(workbench:Workbench){
-  const [accountId,setAccountId]=useState(workbench.data.current_connection.account_id??'');
-  useEffect(()=>{setAccountId(current=>workbench.data.accounts.some(account=>account.id===current)?current:workbench.data.current_connection.account_id??'');},[workbench.data.current_connection.account_id,workbench.data.accounts]);
-  return <><label>资料所属账号<select value={accountId} onChange={e=>setAccountId(e.target.value)}><option value="">选择账号</option>{workbench.data.accounts.map(a=><option key={a.id} value={a.id}>{a.label}</option>)}</select></label>{accountId?<AccountLibrary key={accountId} accountId={accountId}/>:<p className="empty-inline">先在连接页添加账号，再保存和整理资料。</p>}</>;
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { BookOpen, Copy, FilePenLine, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { useDestination, type LibraryView } from '../lib/workspace';
+import { command, desktopAvailable } from '../lib/desktop';
+import {
+  categories,
+  inLibrary,
+  recordsChanged,
+  type Category,
+  type Entry,
+  type LibraryItem,
+  type LibraryPage,
+} from '../lib/library';
+import type { Workbench } from '../hooks/useWorkbench';
+import { HelpTip } from '../components/HelpTip';
+import { Dialog } from '../components/Dialog';
+import { MomentPreservation } from './MomentPreservation';
+import { Articles } from './Articles';
+import { CapturePanel } from './CapturePanel';
+import { LibraryBackup } from './LibraryBackup';
+import { ExportPlans } from './ExportPlans';
+import { CaptureChangeHistory } from './CaptureEdits';
+import { RecordEditor } from './RecordEditor';
+
+const tools = [
+  ['records', '资料与转写稿'],
+  ['archives', '聊天归档'],
+  ['plans', '导出计划'],
+  ['moments', '朋友圈保留'],
+  ['articles', '公众号文章'],
+] as const;
+const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+export function Library({ data }: Workbench) {
+  const [accountId, setAccountId] = useState(data.current_connection.account_id ?? '');
+  const [workspace, setWorkspace] = useState<LibraryView>('records');
+  const [revision, setRevision] = useState(0);
+  const [editing, setEditing] = useState(false);
+  const { active } = useDestination('library', setWorkspace);
+  const account = data.accounts.find((a) => a.id === accountId);
+  useEffect(() => {
+    if (account) return;
+    setEditing(false);
+    setAccountId(data.current_connection.account_id ?? (data.accounts.length === 1 ? data.accounts[0].id : ''));
+  }, [account, data.current_connection.account_id, data.accounts]);
+  return (
+    <div className="tool-page">
+      <div className="tool-header">
+        <nav className="history-tabs" aria-label="资料工具工作区">
+          {tools.map(([id, label]) => (
+            <button key={id} className="button" aria-pressed={workspace === id} onClick={() => setWorkspace(id)}>
+              {label}
+              {id === 'records' && editing && ' · 未保存'}
+            </button>
+          ))}
+        </nav>
+        <select
+          aria-label="资料所属账号"
+          disabled={editing}
+          value={accountId}
+          onChange={(e) => setAccountId(e.target.value)}
+        >
+          {!account && <option value="">选择账号</option>}
+          {data.accounts.map((a) => (
+            <option key={a.id} value={a.id}>
+              {a.label}
+            </option>
+          ))}
+        </select>
+      </div>
+      {account ? (
+        <div key={accountId}>
+          <div hidden={workspace !== 'records'}>
+            <Records
+              accountId={accountId}
+              revision={revision}
+              active={active && workspace === 'records'}
+              editing={editing}
+              setEditing={setEditing}
+            />
+          </div>
+          {workspace === 'archives' && (
+            <>
+              <CapturePanel initiallyOpen key={revision} accountId={accountId} />
+              <LibraryBackup accountId={accountId} onRestored={() => setRevision((n) => n + 1)} />
+              <CaptureChangeHistory accountId={accountId} />
+            </>
+          )}
+          {workspace === 'articles' && <Articles accountId={accountId} />}
+          {workspace === 'moments' && <MomentPreservation accountId={accountId} />}
+          {workspace === 'plans' && <ExportPlans initiallyOpen accountId={accountId} />}
+        </div>
+      ) : (
+        <p className="empty-inline">选择资料所属账号后即可查看。</p>
+      )}
+    </div>
+  );
 }
-function AccountLibrary({accountId}:{accountId:string}){
-  const [revision,setRevision]=useState(0);
-  const [workspace,setWorkspace]=useState<'records'|'archives'|'plans'|'moments'|'articles'>('records');
-  const [category,setCategory]=useState<Category>('favorite'),[items,setItems]=useState<Item[]>([]),[next,setNext]=useState<number|null>(null),[selected,setSelected]=useState<Item|null>(null),[editing,setEditing]=useState(false),[entry,setEntry]=useState(empty),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[filter,setFilter]=useState(''),[deleting,setDeleting]=useState(false);
-  const generation=useRef(0);
-  useEffect(()=>{const g=++generation.current;setItems([]);setNext(null);setSelected(null);setEditing(false);setError('');setNotice('');setFilter('');setDeleting(false);setBusy(true);command<{data:Item[];next_cursor:number|null}>('library_page',{accountId,category,before:null}).then(p=>{if(g===generation.current){setItems(p.data);setNext(p.next_cursor);}}).catch(e=>{if(g===generation.current)setError(String(e));}).finally(()=>{if(g===generation.current)setBusy(false);});return()=>{generation.current++;};},[accountId,category,revision]);
-  async function more(){const g=generation.current;setBusy(true);try{const p=await command<{data:Item[];next_cursor:number|null}>('library_page',{accountId,category,before:next});if(g===generation.current){setItems(old=>[...old,...p.data]);setNext(p.next_cursor);}}catch(e){setError(String(e));}finally{if(g===generation.current)setBusy(false);}}
-  async function save(){setBusy(true);setError('');try{const item=await command<Item>('library_save',{accountId,category,id:selected?.header.id??null,revision:selected?.header.revision??0,entry});setItems(old=>[item,...old.filter(i=>i.header.id!==item.header.id)]);setSelected(item);setEditing(false);setNotice('已加密保存到本机资料库。');}catch(e){setError(String(e));}finally{setBusy(false);}}
-  async function remove(){if(!selected)return;setBusy(true);setError('');try{await command('library_delete',{accountId,category,id:selected.header.id,revision:selected.header.revision});setItems(old=>old.filter(i=>i.header.id!==selected.header.id));setSelected(null);setEditing(false);setDeleting(false);}catch(e){setError(String(e));}finally{setBusy(false);}}
-  const shown=items.filter(i=>`${i.entry.title}\n${i.entry.text}\n${i.entry.tags.join(' ')}`.toLocaleLowerCase().includes(filter.toLocaleLowerCase()));
-  return <><nav className="history-tabs" aria-label="资料工具工作区">{([['records','资料与转写稿'],['archives','聊天归档'],['plans','导出计划'],['moments','朋友圈保留'],['articles','公众号文章']] as const).map(([value,label])=><button key={value} className={`button ${workspace===value?'primary':''}`} aria-pressed={workspace===value} disabled={busy||editing} onClick={()=>setWorkspace(value)}>{label}</button>)}</nav>{workspace==='records'&&<section className="panel local-tools"><div className="section-title"><h2>资料库</h2><HelpTip label="资料库说明">这里保存本地收藏、笔记、文章和模板。内容加密保存，编辑和删除仅影响 WeRC 副本。聊天的“消息操作”可直接收藏文字。原始微信收藏与本地收藏分别管理。</HelpTip></div>
-    <div className="history-tabs" role="group" aria-label="资料分类">{Object.entries(categories).map(([key,label])=><button className={`button ${category===key?'primary':''}`} disabled={busy||editing} aria-pressed={category===key} key={key} onClick={()=>setCategory(key as Category)}>{label}</button>)}</div>
-    <div className="actions"><input aria-label="筛选已加载资料" placeholder="筛选已加载的标题、正文或标签" value={filter} onChange={e=>setFilter(e.target.value)}/><button className="button primary" disabled={busy||editing||!desktopAvailable} onClick={()=>{setSelected(null);setEntry(empty());setEditing(true);setNotice('');}}>新建</button></div>
-    {error&&<p className="error-notice" role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}
-    {!editing&&<ul>{shown.map(item=><li key={item.header.id}><button className="button" disabled={busy} onClick={()=>{setSelected(item);setDeleting(false);setNotice('');}}>{item.entry.title}</button>{item.entry.tags.length>0&&<span className="field"> · {item.entry.tags.join(' / ')}</span>}</li>)}</ul>}
-    {next!==null&&!editing&&<button className="button" disabled={busy} onClick={()=>void more()}>加载更多资料</button>}
-    {!items.length&&!editing&&!busy&&<p className="empty-inline">还没有{categories[category]}。点击“新建”，或从聊天消息操作中加入收藏。</p>}
-    {selected&&!editing&&<article><h3>{selected.entry.title}</h3><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{selected.entry.text}</pre>{selected.entry.source&&<details><summary>来源</summary><p className="message-body">{selected.entry.source}</p></details>}{selected.header.kind==='transcript'&&<div className="actions">{(['txt','srt','json'] as const).map(format=><button key={format} className="button" disabled={busy||(format!=='txt'&&!selected.entry.transcript)} onClick={()=>{setBusy(true);void command('export_transcript',{accountId,id:selected.header.id,format,path:`WeRC-转写-${Date.now()}.${format}`}).then(()=>setNotice('转写稿已保存到系统下载目录。')).catch(e=>setError(String(e))).finally(()=>setBusy(false));}}>导出 {format.toUpperCase()}</button>)}</div>}<div className="actions"><button className="button" disabled={busy} onClick={()=>{setEntry({...selected.entry});setEditing(true);setDeleting(false);}}>编辑副本</button><button className="button" disabled={busy} onClick={()=>void navigator.clipboard.writeText(selected.entry.text).then(()=>setNotice('正文已复制。')).catch(()=>setError('复制失败，可选中文字复制。'))}>复制正文</button><button className="button" disabled={busy} onClick={()=>setDeleting(true)}>删除</button></div>{deleting&&<div className="actions"><span>删除此本地资料？</span><button className="button danger" disabled={busy} onClick={()=>void remove()}>确认删除</button><button className="button" disabled={busy} onClick={()=>setDeleting(false)}>保留</button></div>}</article>}
-    {editing&&<form onSubmit={e=>{e.preventDefault();void save();}}><label>标题<input required maxLength={512} value={entry.title} disabled={busy} onChange={e=>setEntry({...entry,title:e.target.value})}/></label>{entry.transcript?<fieldset><legend>逐段校对字幕</legend>{entry.transcript.segments.map((segment,i)=><label key={i}>{(segment.from_ms/1000).toFixed(2)} — {(segment.until_ms/1000).toFixed(2)} 秒<textarea value={segment.text} disabled={busy} onChange={e=>{const segments=entry.transcript!.segments.map((s,n)=>n===i?{...s,text:e.target.value}:s);const text=segments.map(s=>s.text).join('\n');setEntry({...entry,text,transcript:{...entry.transcript!,text,segments}});}}/></label>)}</fieldset>:<label>正文<textarea rows={14} value={entry.text} disabled={busy} onChange={e=>setEntry({...entry,text:e.target.value})}/></label>}<details><summary>标签与来源</summary><label>标签（用逗号分隔）<input value={entry.tags.join(',')} disabled={busy} onChange={e=>setEntry({...entry,tags:e.target.value.split(/[,，]/).filter(Boolean)})}/></label><label>来源说明<input value={entry.source??''} disabled={busy} onChange={e=>setEntry({...entry,source:e.target.value||null})}/></label></details><div className="actions"><button className="button primary" disabled={busy||!entry.title.trim()}>保存</button><button type="button" className="button" disabled={busy} onClick={()=>setEditing(false)}>放弃修改</button></div></form>}
-  </section>}{workspace==='archives'&&<><CapturePanel initiallyOpen key={revision} accountId={accountId}/><LibraryBackup accountId={accountId} onRestored={()=>{setRevision(v=>v+1);setNotice('导入完成，资料列表已刷新。');}}/><CaptureChangeHistory accountId={accountId}/></>}{workspace==='articles'&&<Articles key={accountId} accountId={accountId}/>}{workspace==='moments'&&<MomentPreservation accountId={accountId}/>}{workspace==='plans'&&<ExportPlans initiallyOpen accountId={accountId}/>}</>;
+
+function Records({
+  accountId,
+  revision,
+  active,
+  editing,
+  setEditing,
+}: {
+  accountId: string;
+  revision: number;
+  active: boolean;
+  editing: boolean;
+  setEditing: (editing: boolean) => void;
+}) {
+  const [category, setCategory] = useState<Category>('favorite');
+  const [items, setItems] = useState<LibraryItem[]>([]);
+  const [next, setNext] = useState<number | null>(null);
+  const [selection, select] = useState('');
+  const [filter, setFilter] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [reload, setReload] = useState(0);
+  const running = useRef(false);
+  const loaded = useRef('');
+  const generation = useRef(0);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const search = useRef<HTMLInputElement>(null);
+  const shown = useMemo(() => inLibrary(items, filter), [items, filter]);
+  const selected = items.find((i) => i.header.id === selection);
+  const current = editing ? selected : (shown.find((i) => i.header.id === selection) ?? shown[0]);
+
+  useEffect(() => {
+    const changed = (event: Event) => {
+      const detail = (event as CustomEvent<{ accountId: string; category: Category }>).detail;
+      if (detail?.accountId === accountId && detail.category === category) setReload((n) => n + 1);
+    };
+    window.addEventListener(recordsChanged, changed);
+    return () => window.removeEventListener(recordsChanged, changed);
+  }, [accountId, category]);
+
+  useEffect(() => {
+    const scope = [accountId, category, revision, reload].join('/');
+    if (!active || editing || loaded.current === scope || !desktopAvailable) return;
+    const ticket = ++generation.current;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    void command<LibraryPage>('library_page', { accountId, category, before: null })
+      .then(
+        (page) => {
+          if (generation.current !== ticket) return;
+          loaded.current = scope;
+          setItems(page.data);
+          setNext(page.next_cursor);
+        },
+        (e) => {
+          if (generation.current === ticket) setError(message(e));
+        },
+      )
+      .finally(() => {
+        if (generation.current === ticket) setBusy(false);
+      });
+    return () => {
+      generation.current++;
+    };
+  }, [active, editing, accountId, category, revision, reload]);
+
+  function switchCategory(value: Category) {
+    if (editing || value === category) return;
+    loaded.current = '';
+    setItems([]);
+    setNext(null);
+    select('');
+    setFilter('');
+    setCategory(value);
+  }
+  async function act(action: () => Promise<void>) {
+    if (running.current || busy) return;
+    running.current = true;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      await action();
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      running.current = false;
+      setBusy(false);
+    }
+  }
+  function more() {
+    void act(async () => {
+      const page = await command<LibraryPage>('library_page', { accountId, category, before: next });
+      setItems((old) => {
+        const ids = new Set(old.map((i) => i.header.id));
+        return [...old, ...page.data.filter((i) => !ids.has(i.header.id))];
+      });
+      setNext(page.next_cursor);
+    });
+  }
+  function edit(item?: LibraryItem) {
+    select(item?.header.id ?? '');
+    setError('');
+    setNotice('');
+    setEditing(true);
+  }
+  function save(entry: Entry) {
+    void act(async () => {
+      const item = await command<LibraryItem>('library_save', {
+        accountId,
+        category,
+        id: selected?.header.id ?? null,
+        revision: selected?.header.revision ?? 0,
+        entry,
+      });
+      setItems((old) => [item, ...old.filter((i) => i.header.id !== item.header.id)]);
+      select(item.header.id);
+      setEditing(false);
+      setFilter('');
+      setNotice('已加密保存到本机资料库。');
+    });
+  }
+  function remove(item: LibraryItem) {
+    void act(async () => {
+      await command('library_delete', { accountId, category, id: item.header.id, revision: item.header.revision });
+      setItems((old) => old.filter((i) => i.header.id !== item.header.id));
+      select('');
+      setDeleting(false);
+      setNotice('已删除本机副本。');
+    });
+  }
+  function copy(item: LibraryItem) {
+    void act(async () => {
+      try {
+        await navigator.clipboard.writeText(item.entry.text);
+        setNotice('正文已复制。');
+      } catch {
+        throw new Error('剪贴板不可用，请选中正文后手动复制。');
+      }
+    });
+  }
+  function exportText(item: LibraryItem, format: string) {
+    void act(async () => {
+      const path = 'WeRC-转写-' + Date.now() + '.' + format;
+      await command('export_transcript', { accountId, id: item.header.id, format, path });
+      setNotice('已保存到系统下载目录 · ' + path);
+    });
+  }
+
+  return (
+    <section aria-label="资料与转写稿" className="records">
+      <div className="record-categories" role="group" aria-label="资料分类">
+        {(Object.keys(categories) as Category[]).map((id) => (
+          <button
+            className="button"
+            key={id}
+            disabled={editing || running.current}
+            aria-pressed={category === id}
+            onClick={() => switchCategory(id)}
+          >
+            {categories[id]}
+          </button>
+        ))}
+        <HelpTip label="资料库说明">
+          资料按账号加密保存在本机。编辑和删除只影响 WeRC 副本。可从会话的消息操作中收藏文字。
+        </HelpTip>
+      </div>
+      {!editing && (
+        <div className="record-toolbar">
+          <input
+            type="search"
+            aria-label="筛选已加载资料"
+            placeholder="搜索已加载的标题、正文、标签或来源"
+            ref={search}
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+          />
+          <button
+            className="icon-button"
+            title="刷新资料"
+            aria-label="刷新资料"
+            disabled={busy || !desktopAvailable}
+            onClick={() => setReload((n) => n + 1)}
+          >
+            <RefreshCw size={19} />
+          </button>
+          <button className="button primary" disabled={busy || !desktopAvailable} onClick={() => edit()}>
+            <Plus size={18} />
+            新建
+          </button>
+        </div>
+      )}
+      {!deleting && error && (
+        <p className="error-notice" role="alert">
+          {error}
+        </p>
+      )}
+      {notice && (
+        <p className="local-feedback" data-tone="ok" role="status">
+          {notice}
+        </p>
+      )}
+      {editing ? (
+        <RecordEditor
+          initial={selected?.entry}
+          category={category}
+          busy={busy}
+          cancel={() => {
+            setEditing(false);
+            setError('');
+          }}
+          save={save}
+        />
+      ) : (
+        <div className="record-browser">
+          <section className="record-stack" aria-label="资料列表">
+            <div className="field" role="status">
+              {busy && !items.length
+                ? '正在读取…'
+                : filter.trim()
+                  ? '找到 ' + shown.length + ' 条 · 已加载 ' + items.length + ' 条'
+                  : '已加载 ' + items.length + ' 条'}
+            </div>
+            <ul>
+              {shown.map((item) => (
+                <li key={item.header.id}>
+                  <button
+                    disabled={busy}
+                    aria-pressed={current === item}
+                    onClick={() => {
+                      select(item.header.id);
+                      setError('');
+                      setNotice('');
+                      heading.current?.focus();
+                    }}
+                  >
+                    <strong dir="auto">{item.entry.title}</strong>
+                    <span dir="auto">{item.entry.text.slice(0, 96) || '暂无正文'}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+            {next !== null && (
+              <button className="button" disabled={busy} onClick={more}>
+                加载更多资料
+              </button>
+            )}
+          </section>
+          {current ? (
+            <article className="record-detail">
+              <h2 dir="auto" tabIndex={-1} ref={heading}>
+                {current.entry.title}
+              </h2>
+              {current.entry.tags.length > 0 && (
+                <div className="record-tags">
+                  {current.entry.tags.map((tag, i) => (
+                    <button key={i} onClick={() => setFilter(tag)}>
+                      {tag}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <div className="actions">
+                <button className="button" disabled={busy} onClick={() => edit(current)}>
+                  <FilePenLine size={18} />
+                  编辑副本
+                </button>
+                <button className="button" disabled={busy || !current.entry.text} onClick={() => copy(current)}>
+                  <Copy size={17} />
+                  复制正文
+                </button>
+                <button
+                  className="icon-button"
+                  aria-label="删除资料"
+                  title="删除资料"
+                  disabled={busy}
+                  onClick={() => {
+                    setError('');
+                    setDeleting(true);
+                  }}
+                >
+                  <Trash2 size={18} />
+                </button>
+              </div>
+              <div className="record-body" dir="auto">
+                {current.entry.text || '暂无正文'}
+              </div>
+              {current.entry.source && (
+                <details>
+                  <summary>来源</summary>
+                  <p>{current.entry.source}</p>
+                </details>
+              )}
+              {current.header.kind === 'transcript' && (
+                <div className="actions">
+                  {['txt', 'srt', 'json'].map((format) => (
+                    <button
+                      key={format}
+                      className="button"
+                      disabled={busy || (format !== 'txt' && !current.entry.transcript)}
+                      onClick={() => exportText(current, format)}
+                    >
+                      导出 {format.toUpperCase()}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {deleting && active && (
+                <Dialog
+                  titleId="record-delete-title"
+                  busy={busy}
+                  onDismiss={() => {
+                    setDeleting(false);
+                    setError('');
+                  }}
+                >
+                  <h2 id="record-delete-title">删除本机资料？</h2>
+                  <p>将永久删除「{current.entry.title}」的 WeRC 副本。微信中的原始内容会保留。</p>
+                  {error && (
+                    <p className="error-notice" role="alert">
+                      {error}
+                    </p>
+                  )}
+                  <div className="actions">
+                    <button
+                      className="button"
+                      data-initial-focus
+                      disabled={busy}
+                      onClick={() => {
+                        setDeleting(false);
+                        setError('');
+                      }}
+                    >
+                      保留
+                    </button>
+                    <button className="button danger" disabled={busy} onClick={() => remove(current)}>
+                      确认删除
+                    </button>
+                  </div>
+                </Dialog>
+              )}
+            </article>
+          ) : (
+            !busy &&
+            !error && (
+              <div className="empty-state">
+                <BookOpen strokeWidth={1.4} />
+                <h3>{filter.trim() ? '没有匹配的资料' : '还没有' + categories[category]}</h3>
+                {filter.trim() ? (
+                  <button
+                    className="button"
+                    onClick={() => {
+                      setFilter('');
+                      search.current?.focus();
+                    }}
+                  >
+                    清空筛选
+                  </button>
+                ) : (
+                  <p>用「新建」创建一份本机副本。</p>
+                )}
+              </div>
+            )
+          )}
+        </div>
+      )}
+    </section>
+  );
 }

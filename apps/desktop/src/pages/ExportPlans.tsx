@@ -1,3 +1,4 @@
+import {useCanPoll} from '../lib/workspace';
 import {useEffect,useRef,useState} from 'react';
 import {command,desktopAvailable} from '../lib/desktop';
 import {HelpTip} from '../components/HelpTip';
@@ -12,11 +13,15 @@ const defaults=():Spec=>({title:'聊天归档',source_capture:'',refresh_source:
 const local=(value:number|null)=>{if(value===null)return '';const date=new Date(value*1000);return new Date(date.getTime()-date.getTimezoneOffset()*60000).toISOString().slice(0,16);};
 const seconds=(value:string)=>value?Math.floor(new Date(value).getTime()/1000):null;
 export function ExportPlans({accountId,initiallyOpen=false}:{accountId:string;initiallyOpen?:boolean}){
+  const canPoll=useCanPoll();
   const [opened,setOpened]=useState(initiallyOpen),[plans,setPlans]=useState<Plan[]>([]),[runs,setRuns]=useState<Run[]>([]),[captures,setCaptures]=useState<CaptureStatus[]>([]),[nextPlans,setNextPlans]=useState<number|null>(null),[nextRuns,setNextRuns]=useState<number|null>(null),[nextCaptures,setNextCaptures]=useState<number|null>(null),[edit,setEdit]=useState<Plan|null>(null),[spec,setSpec]=useState<Spec|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[deleteId,setDeleteId]=useState<string|null>(null);
   const generation=useRef(0);
   useEffect(()=>{const g=++generation.current;if(!opened||!desktopAvailable)return;let timer:ReturnType<typeof setTimeout>;
     async function load(){try{const [p,r,c]=await Promise.all([command<[Plan[],number|null]>('export_plans',{accountId,before:null}),command<[Run[],number|null]>('export_runs',{accountId,before:null}),command<{data:CaptureStatus[];next_cursor:number|null}>('capture_list',{accountId,before:null})]);if(g!==generation.current)return;setPlans(p[0]);setNextPlans(p[1]);setRuns(r[0]);setNextRuns(r[1]);setCaptures(c.data);setNextCaptures(c.next_cursor);}catch(e){if(g===generation.current)setError(String(e));}if(g===generation.current)timer=setTimeout(()=>void poll(),2500);}
-    async function poll(){try{const r=await command<[Run[],number|null]>('export_runs',{accountId,before:null});if(g!==generation.current)return;setRuns(old=>[...r[0],...old.filter(o=>!r[0].some(n=>n.item.id===o.item.id))]);const p=await command<[Plan[],number|null]>('export_plans',{accountId,before:null});if(g===generation.current)setPlans(old=>[...p[0],...old.filter(o=>!p[0].some(n=>n.id===o.id))]);}catch(e){if(g===generation.current)setError(String(e));}if(g===generation.current)timer=setTimeout(()=>void poll(),2500);}
+    async function poll(){
+      if(g!==generation.current)return;
+      if(!canPoll()){timer=setTimeout(()=>void poll(),2500);return;}
+      try{const r=await command<[Run[],number|null]>('export_runs',{accountId,before:null});if(g!==generation.current)return;setRuns(old=>[...r[0],...old.filter(o=>!r[0].some(n=>n.item.id===o.item.id))]);const p=await command<[Plan[],number|null]>('export_plans',{accountId,before:null});if(g===generation.current)setPlans(old=>[...p[0],...old.filter(o=>!p[0].some(n=>n.id===o.id))]);}catch(e){if(g===generation.current)setError(String(e));}if(g===generation.current)timer=setTimeout(()=>void poll(),2500);}
     void load();return()=>{generation.current++;clearTimeout(timer);};
   },[accountId,opened]);
   async function act(fn:()=>Promise<unknown>){const g=generation.current;setBusy(true);setError('');setNotice('');try{await fn();}catch(e){if(g===generation.current)setError(String(e));}finally{if(g===generation.current)setBusy(false);}}

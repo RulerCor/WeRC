@@ -1,3 +1,4 @@
+import {useCanPoll} from '../lib/workspace';
 import {MomentGallery} from './MomentGallery';
 import {useEffect,useRef,useState} from 'react';
 import {command,desktopAvailable} from '../lib/desktop';
@@ -10,10 +11,11 @@ interface Item {first_observed:number;last_changed:number;moment:{anchor:{id:str
 interface Page {data:Item[];next_cursor:number|null;scanned:number}
 const initialQuery:MomentQuery={text:'',author:null,from:null,until:null,content_type:null};
 export function MomentPreservation({accountId}:{accountId:string}){
+  const canPoll=useCanPoll();
   const [status,setStatus]=useState<Status|null>(null),[page,setPage]=useState<Page|null>(null),[query,setQuery]=useState(initialQuery),[format,setFormat]=useState('html');
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[saved,setSaved]=useState(''),[exporting,setExporting]=useState(false);
   const statusRevision=useRef(0),generation=useRef(0),request=useRef<string|null>(null);
-  useEffect(()=>{const g=++generation.current;let pending=false;async function read(){if(pending)return;pending=true;const expected=statusRevision.current;try{const s=await command<Status>('moment_preservation_status',{accountId});if(g===generation.current&&expected===statusRevision.current)setStatus(s);}catch(e){if(g===generation.current)setError(String(e));}finally{pending=false;}}void read();const timer=setInterval(()=>void read(),5000);return()=>{generation.current++;clearInterval(timer);if(request.current)void command('cancel_browse',{requestId:request.current}).catch(()=>{});};},[accountId]);
+  useEffect(()=>{const g=++generation.current;let pending=false;async function read(){if(pending)return;pending=true;const expected=statusRevision.current;try{const s=await command<Status>('moment_preservation_status',{accountId});if(g===generation.current&&expected===statusRevision.current)setStatus(s);}catch(e){if(g===generation.current)setError(String(e));}finally{pending=false;}}void read();const timer=setInterval(()=>{if(canPoll())void read();},5000);return()=>{generation.current++;clearInterval(timer);if(request.current)void command('cancel_browse',{requestId:request.current}).catch(()=>{});};},[accountId]);
   async function run(action:(g:number)=>Promise<void>){if(busy)return;const g=generation.current;setBusy(true);setError('');setNotice('');try{await action(g);}catch(e){if(g===generation.current)setError(String(e));}finally{if(g===generation.current){setBusy(false);setExporting(false);request.current=null;}}}
   function read(before:number|null=null){void run(async g=>{const result=await command<Page>('preserved_moments',{accountId,before,query});if(g===generation.current)setPage(p=>before&&p?{...result,data:[...p.data,...result.data]}:result);});}
   function toggle(){if(!status)return;statusRevision.current++;void run(async g=>{const s=await command<Status>('configure_moment_preservation',{accountId,enabled:!status.enabled});if(g===generation.current){setStatus(s);setNotice(s.enabled?'已开启，连接时会自动保留本机可读取的动态。':'已暂停；已有副本继续保留。');}});}

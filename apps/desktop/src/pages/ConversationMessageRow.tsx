@@ -1,3 +1,4 @@
+import {notifyRecordsChanged} from '../lib/library';
 import {useRef,useState} from 'react';
 import {command} from '../lib/desktop';
 import {HelpTip} from '../components/HelpTip';
@@ -31,7 +32,7 @@ export function ConversationMessageRow({accountId,viewId,username,row,source,tag
   const messageKey=`${viewId}:${tag??''}:${row.local_id}`;
   async function copy(value:string,label:string){try{await navigator.clipboard.writeText(value);setNotice(`${label}已复制`);}catch{setNotice('复制失败，可以展开消息信息后选中文字复制。');}}
   const [saving,setSaving]=useState(false);
-  async function favorite(){setSaving(true);try{await command('library_save',{accountId,category:'favorite',id:null,revision:0,entry:{title:`${username} · ${safeTime(row.timestamp)}`,text:row.text??`消息类型 ${row.message_type}`,tags:['聊天收藏'],source:JSON.stringify({conversation:username,server_id:row.server_id,local_id:row.local_id,source})}});setNotice('已保存到资料库 / 本地收藏。');}catch(e){setNotice(String(e));}finally{setSaving(false);}}
+  async function favorite(){setSaving(true);try{await command('library_save',{accountId,category:'favorite',id:null,revision:0,entry:{title:`${username} · ${safeTime(row.timestamp)}`,text:row.text??`消息类型 ${row.message_type}`,tags:['聊天收藏'],source:JSON.stringify({conversation:username,server_id:row.server_id,local_id:row.local_id,source})}});notifyRecordsChanged(accountId,'favorite');setNotice('已保存到资料库 / 本地收藏。');}catch(e){setNotice(String(e));}finally{setSaving(false);}}
   function openOperations(){if(operations.current){operations.current.open=true;operations.current.querySelector('summary')?.focus();}}
   return <li className={focused?'message-located':undefined} data-located={focused||undefined} onContextMenu={event=>{const target=event.target as HTMLElement;if(target.closest('input,textarea,audio,video,a'))return;event.preventDefault();openOperations();}} onKeyDown={event=>{if(event.key==='Escape'&&operations.current?.open){operations.current.open=false;operations.current.querySelector('summary')?.focus();}if(event.key==='ContextMenu'||(event.shiftKey&&event.key==='F10')){event.preventDefault();openOperations();}}}>
     {dateLabel&&<div className="message-date" role="separator" aria-label={dateLabel}>{dateLabel}</div>}

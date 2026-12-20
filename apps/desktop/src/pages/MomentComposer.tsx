@@ -76,7 +76,7 @@ export function MomentComposer({accountId,enabled=true,onDraft}:{accountId:strin
       </details>
       <div className="button-row"><span className="field" role="status">{textByteLength(text)} / {MAX_TEXT_BYTES} 字节</span><button className="button" disabled={!enabled||!desktopAvailable||busy||!valid||saved}>{busy?'正在处理…':onDraft?'保存动态并预览':'保存到发送队列'}</button></div>
       {!enabled&&<p className="field">连接支持的微信版本后可创建动态。</p>}
-      {saved&&<p role="status">草稿已保存{onDraft?'，请在下方核对内容。':'，请在左侧“发送队列”中预览和批准。'}</p>}
+      {saved&&<p role="status">草稿已保存{onDraft?'，可在预览或任务记录中核对内容。':'，请在左侧“发送队列”中预览和批准。'}</p>}
       {error&&<p className="error-notice" role="alert">{error}</p>}
     </form>
   </details>;

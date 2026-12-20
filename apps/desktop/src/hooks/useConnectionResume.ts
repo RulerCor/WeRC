@@ -121,7 +121,10 @@ export function useNativeConnectionStatus(accountId:string|null,enabled:boolean)
   useEffect(()=>{
     setStatus(null);if(!enabled||!desktopAvailable||!accountId)return;
     let alive=true,pending=false;
-    const read=async()=>{if(pending)return;pending=true;try{const next=await command<NativeStatus>('native_status');if(alive)setStatus(next);}catch{if(alive)setStatus(null);}finally{pending=false;}};
+    const read=async()=>{if(pending)return;pending=true;try{const next=await command<NativeStatus>('native_status');if(alive)setStatus(old=>
+      old && old.account_id===next.account_id && old.connected===next.connected &&
+      old.component_available===next.component_available && old.process_id===next.process_id &&
+      old.scope===next.scope && old.error_code===next.error_code ? old : next);}catch{if(alive)setStatus(null);}finally{pending=false;}};
     void read();const timer=setInterval(()=>void read(),2000);return()=>{alive=false;clearInterval(timer);};
   },[accountId,enabled]);
   return status;

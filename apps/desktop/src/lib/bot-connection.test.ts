@@ -17,6 +17,7 @@ describe('Bot一次授权连接',()=>{
     expect(config.messages_url).toBe('http://127.0.0.1:6101/api/v1/messages/native/stream?account_id=a%20b');
     expect(config.events_url).toContain('/events/stream?');expect(config.mcp.url).toBe('http://127.0.0.1:6101/mcp');
     expect(config.messages_url).not.toContain('owned-test-token');
+    expect(botConnection('http://127.0.0.1:6101', 'a b', 'owned-test-token', true).mcp.url).toMatch(/\/mcp\/read$/);
     expect(mcpConnection('http://127.0.0.1:6101','owned',true).mcpServers.WeRC.url).toMatch(/\/mcp\/read$/);
   });
 });

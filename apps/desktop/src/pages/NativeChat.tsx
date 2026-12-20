@@ -1,45 +1,425 @@
-import {MessageCard} from '../components/MessageCard';
-import type {NotificationNavigation} from '../components/DesktopNotification';
-import {BackfillRecovery} from './BackfillRecovery';
-import {conversationName,observationDirection,type NativeRow as Row} from '../lib/native-receive';
-import {isEmoticon} from '../lib/emoticon';
-import {ReceivedEmoticon} from './ReceivedEmoticon';
-import {useEffect,useState} from 'react';
-import {command,desktopAvailable} from '../lib/desktop';
-import type {Workbench} from '../hooks/useWorkbench';
-import type {NativeStatus} from './NativeConnection';
-import {Outbox} from './Outbox';
-import {ReceivedImage} from './ReceivedImage';
-import {ReceivedVoice} from './ReceivedVoice';
-import {ReceivedFile} from './ReceivedFile';
-import {ReceivedVideo} from './ReceivedVideo';
-import {HelpTip} from '../components/HelpTip';
-import {MessagePreservation} from './MessagePreservation';
-interface Page {data:Row[];cursor:{gaps:number}|null;historical_complete:false;data_mode:string}
-const kinds:Record<number,string>={3:"图片",34:"语音",37:"好友验证",42:"联系人名片",48:"位置",50:"通话记录",43:"视频",47:"表情",49:"文件或应用消息",62:"短视频",10000:"系统消息",10002:"撤回通知"};
-export function NativeChat({accountId,focus,...workbench}:Workbench&{accountId:string;focus?:NotificationNavigation|null}) {
-  const [filter,setFilter]=useState('');
-  const [preservationOpen,setPreservationOpen]=useState(false);
-  useEffect(()=>{setFilter(focus?.account===accountId&&focus.page==='history'?focus.conversation:'');},[accountId,focus]);
-  const [rows,setRows]=useState<Row[]>([]),[gaps,setGaps]=useState(0),[error,setError]=useState(''),[status,setStatus]=useState<NativeStatus|null>(null);
-  useEffect(()=>{if(!desktopAvailable)return;setRows([]);let alive=true,pending=false,after=focus?.account===accountId&&focus.position>0?focus.position-1:-1;
-    const poll=async()=>{if(pending)return;pending=true;try{
-      const [page,s]=await Promise.all([command<Page>('native_messages',{accountId,after,limit:100}),command<NativeStatus>('native_status')]);
-      if(!alive)return;setStatus(s);setGaps(page.cursor?.gaps??0);setError('');
-      if(page.data.length){after=page.data[page.data.length-1].position;setRows(old=>[...old,...page.data.filter(r=>!old.some(o=>o.position===r.position))].slice(-100));}
-    }catch(e){if(alive)setError(e instanceof Error?e.message:String(e));}finally{pending=false;}};
-    void poll();const timer=window.setInterval(()=>void poll(),1000);return()=>{alive=false;window.clearInterval(timer);};
-  },[accountId,focus?.position]);
-  const conversations=[...new Set(rows.map(row=>row.payload.target_id))];
-  const visible=filter?rows.filter(row=>row.payload.target_id===filter):rows;
-  return <section aria-label="原生实时接收" className="native-chat"><header className="conversation-header"><div><h2>实时接收</h2><p className="field">{status?.connected&&status.account_id===accountId?'原生接收已连接':'接收未连接 / 在“当前微信”页连接'}</p></div><span className="state-tag">已保存的接收记录 <HelpTip label="接收记录说明">显示当前配置最近100条原生观测；会话筛选只作用于这100条。群会话标识不是群成员作者，旧记录没有方向信息。时间是本机保存时间。这里的记录不代表已补齐完整会话，也不是服务器发送回执。要查看连接前的消息，请切换到在线最近消息。</HelpTip></span></header>
-    <label className="field native-conversation-filter">查看会话 <select aria-label="接收会话筛选" value={filter} onChange={e=>setFilter(e.target.value)}><option value="">全部最近会话</option>{conversations.map(target=><option key={target} value={target}>{conversationName(target)}</option>)}{filter&&!conversations.includes(filter)&&<option value={filter}>{conversationName(filter)}（不在最近窗口内）</option>}</select></label>
-    {gaps>0&&<p className="field" role="status">有 {gaps} 个连接前、断连或溢出区间尚未补齐。</p>}
-    <BackfillRecovery key={accountId} accountId={accountId}/>
-    <details onToggle={e=>setPreservationOpen(e.currentTarget.open)}><summary>本机撤回留存</summary>{preservationOpen&&<MessagePreservation key={accountId} accountId={accountId} conversation={filter}/>}</details>
-    {error&&<p className="error-notice" role="alert">{error}</p>}
-    {status?.error_code&&<p className="error-notice">{status.error_code==='NATIVE_ADAPTER_PENDING'?'当前微信版本的原生通道待适配':status.error_code==='NATIVE_BUILD_UNSUPPORTED'?'当前微信构建暂不支持原生通道':'连接已停止'} <HelpTip label="连接状态详情">错误码：{status.error_code}。请在连接页查看支持范围与诊断。</HelpTip></p>}
-    <div className="timeline-scroll" tabIndex={0} aria-label="原生接收记录"><ol className="message-timeline">{visible.map(row=><li key={row.payload.id}><div className="message-heading"><strong className="native-observation-label">{conversationName(row.payload.target_id)} <HelpTip label="消息会话说明">{observationDirection(row)}。会话标识：{row.payload.target_id}。{row.payload.route?.conversation.endsWith('@chatroom')?'群成员作者尚未单独核验。':''}</HelpTip></strong><time>{new Date(row.payload.observed_at).toLocaleString('zh-CN')}</time></div><div className="message-bubble">{row.card?<MessageCard card={row.card}/>:<span className="message-body" dir="auto">{(row.payload.message.message_type??1)===1?row.payload.message.text:`${kinds[row.payload.message.message_type!]??"消息"} · ${(row.payload.message.message_type===3||row.payload.message.message_type===43)?"可按需下载":(row.payload.message.message_type===34||isEmoticon(row.payload.message.message_type,row.payload.message.metadata))?"可查看本机缓存":row.payload.message.message_type===49?"普通附件可按需下载":"已保存元数据，内容未展开"}`}</span>}{isEmoticon(row.payload.message.message_type,row.payload.message.metadata)&&<ReceivedEmoticon key={`${accountId}/${row.position}`} accountId={accountId} position={row.position} connected={Boolean(status?.connected&&status.account_id===accountId)}/>}{row.payload.message.message_type===43&&<ReceivedVideo key={`${accountId}/${row.position}`} accountId={accountId} position={row.position} connected={Boolean(status?.connected&&status.account_id===accountId)}/>}{row.payload.message.message_type===3&&<ReceivedImage key={`${accountId}/${row.position}`} accountId={accountId} position={row.position} connected={Boolean(status?.connected&&status.account_id===accountId)}/>}{row.payload.message.message_type===49&&!row.card&&!isEmoticon(row.payload.message.message_type,row.payload.message.metadata)&&<ReceivedFile key={`${accountId}/${row.position}`} accountId={accountId} position={row.position} connected={Boolean(status?.connected&&status.account_id===accountId)}/>}{row.payload.message.message_type===34&&<ReceivedVoice key={`${accountId}/${row.position}`} accountId={accountId} position={row.position}/>}</div></li>)}</ol>{!visible.length&&<p className="chat-empty">{filter?'最近100条记录中没有此会话的消息。':'连接当前微信后，新消息会自动保存在这里。'}</p>}</div>
-    {accountId===workbench.data.current_connection.account_id&&<details className="outbox-compose"><summary>创建消息与查看发送队列</summary><Outbox {...workbench}/></details>}
-  </section>;
+import { memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowDown,
+  ArrowLeft,
+  Inbox,
+  MessageCircle,
+  RefreshCw,
+  Search,
+  Send,
+  Upload,
+  UsersRound,
+  X,
+} from 'lucide-react';
+import { MessageCard } from '../components/MessageCard';
+import type { NotificationNavigation } from '../components/DesktopNotification';
+import { BackfillRecovery } from './BackfillRecovery';
+import {
+  conversationName,
+  isSelf,
+  messageSummary,
+  observationDirection,
+  verifiedGroupAuthor,
+  verifiedMention,
+  visibleRows,
+  type NativeRow as Row,
+} from '../lib/native-receive';
+import { Workspace } from '../lib/workspace';
+import { isEmoticon } from '../lib/emoticon';
+import { ReceivedEmoticon } from './ReceivedEmoticon';
+import { desktopAvailable } from '../lib/desktop';
+import type { Workbench } from '../hooks/useWorkbench';
+import { useNativeMessages } from '../hooks/useNativeMessages';
+import { ReceivedImage } from './ReceivedImage';
+import { ReceivedVoice } from './ReceivedVoice';
+import { ReceivedFile } from './ReceivedFile';
+import { ReceivedVideo } from './ReceivedVideo';
+import { HelpTip } from '../components/HelpTip';
+import { MessagePreservation } from './MessagePreservation';
+
+const timeFormat = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
+const dateFormat = new Intl.DateTimeFormat('zh-CN', {
+  month: 'numeric',
+  day: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+});
+function displayTime(value: string, short = false) {
+  const date = new Date(value);
+  if (!Number.isFinite(date.valueOf())) return '时间未知';
+  return (short ? timeFormat : dateFormat).format(date);
+}
+
+const NativeMessage = memo(function NativeMessage({
+  row,
+  accountId,
+  connected,
+  mixed,
+  highlight,
+}: {
+  row: Row;
+  accountId: string;
+  connected: boolean;
+  mixed: boolean;
+  highlight: boolean;
+}) {
+  const { payload, position } = row;
+  const { message, target_id: target } = payload;
+  const group = target.endsWith('@chatroom'),
+    self = isSelf(row),
+    author = verifiedGroupAuthor(row);
+  const type = message.message_type ?? 1;
+  const emoticon = isEmoticon(type, message.metadata);
+  const mediaProps = { accountId, position, connected };
+  const mentioned = verifiedMention(row);
+  return (
+    <li data-self={self} data-position={position} data-focused={highlight}>
+      <div className="stream-meta">
+        {mixed && <strong dir="auto">{conversationName(target)}</strong>}
+        {group ? (
+          <bdi>{author ? (self ? '我' : author) : '作者未知'}</bdi>
+        ) : (
+          !mixed && <strong>{observationDirection(row)}</strong>
+        )}
+        {mentioned && <b>{mentioned === 'all' ? '@所有人' : '@我'}</b>}
+        <time
+          dateTime={payload.observed_at}
+          title={'本机记录时间 ' + new Date(payload.observed_at).toLocaleString('zh-CN')}
+        >
+          {displayTime(payload.observed_at)}
+        </time>
+        <HelpTip label="消息会话说明">
+          会话标识 {target}
+          <br />
+          {group ? (author ? '微信记录已核验作者 ' + author : '暂无可核验的群成员记录') : observationDirection(row)}
+          <br />
+          位置 {position} · 时间为本机记录时间
+        </HelpTip>
+      </div>
+      <div className="stream-bubble">
+        {row.card ? (
+          <MessageCard card={row.card} />
+        ) : (
+          <span className="message-body" dir="auto">
+            {messageSummary(row)}
+          </span>
+        )}
+        {emoticon && <ReceivedEmoticon {...mediaProps} />}
+        {type === 43 && <ReceivedVideo {...mediaProps} />}
+        {type === 3 && <ReceivedImage {...mediaProps} />}
+        {type === 49 && !row.card && !emoticon && <ReceivedFile {...mediaProps} />}
+        {type === 34 && <ReceivedVoice accountId={accountId} position={position} />}
+      </div>
+    </li>
+  );
+});
+
+function conversationIndex(rows: Row[]) {
+  const index = new Map<string, { last: Row; count: number }>();
+  for (const row of rows) {
+    const target = row.payload.target_id;
+    index.set(target, { last: row, count: (index.get(target)?.count ?? 0) + 1 });
+  }
+  return [...index].sort((a, b) => b[1].last.position - a[1].last.position);
+}
+
+type Props = Workbench & { accountId: string; focus?: NotificationNavigation | null; active?: boolean };
+export function NativeChat({ accountId, focus, active = true, data }: Props) {
+  const { navigate } = useContext(Workspace);
+  const [target, setTarget] = useState('');
+  const [query, setQuery] = useState('');
+  const [detail, setDetail] = useState(false);
+  const [anchor, setAnchor] = useState<number | null>(null);
+  const [tools, setTools] = useState(false);
+  const [preserving, setPreserving] = useState(false);
+  const [newCount, setNewCount] = useState(0);
+  const timeline = useRef<HTMLDivElement>(null);
+  const follow = useRef(true);
+  const previous = useRef(0);
+  const source = useRef<HTMLButtonElement | null>(null);
+  const search = useRef<HTMLInputElement>(null);
+  const { rows, gaps, status, error, loading, refresh } = useNativeMessages(accountId, active, anchor);
+  const connected = Boolean(status?.connected && status.account_id === accountId);
+  const visible = useMemo(() => visibleRows(rows, target, query), [rows, target, query]);
+  const conversations = useMemo(() => conversationIndex(visibleRows(rows, '', query)), [rows, query]);
+  function choose(value: string) {
+    setTarget(value);
+    setDetail(true);
+    setNewCount(0);
+    follow.current = true;
+    if (anchor !== null) setAnchor(null);
+  }
+  useEffect(() => {
+    if (focus?.page !== 'history' || focus.account !== accountId) return;
+    previous.current = 0;
+    setTarget(focus.conversation);
+    setQuery('');
+    setDetail(true);
+    setAnchor(focus.position > 0 ? focus.position : null);
+  }, [focus, accountId]);
+  useLayoutEffect(() => {
+    follow.current = true;
+    previous.current = 0;
+    setNewCount(0);
+  }, [target, anchor, query]);
+  useLayoutEffect(() => {
+    const element = timeline.current;
+    if (!element || !active || !visible.length) return;
+    const last = visible[visible.length - 1].position;
+    if (anchor !== null) {
+      if (previous.current === 0)
+        element.querySelector<HTMLElement>('[data-focused=true]')?.scrollIntoView({ block: 'nearest' });
+    } else if (follow.current) {
+      element.scrollTop = element.scrollHeight;
+    } else if (last > previous.current) {
+      const count = visible.filter((row) => row.position > previous.current).length;
+      setNewCount((n) => n + count);
+    }
+    previous.current = last;
+  }, [visible, active, anchor, detail]);
+  function back() {
+    setDetail(false);
+    requestAnimationFrame(() => {
+      (source.current?.isConnected ? source.current : search.current)?.focus({ preventScroll: true });
+    });
+  }
+  function toLatest() {
+    setAnchor(null);
+    follow.current = true;
+    setNewCount(0);
+    if (timeline.current) timeline.current.scrollTop = timeline.current.scrollHeight;
+  }
+  const errorCode = status?.error_code;
+  return (
+    <section aria-label="原生实时接收" className="native-chat">
+      <div className="stream-frame" data-detail={detail}>
+        <aside className="stream-index" aria-label="接收会话筛选">
+          <div className="stream-search">
+            <Search size={19} />
+            <input
+              ref={search}
+              aria-label="搜索最近消息"
+              type="search"
+              placeholder="搜索最近 100 条"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing) return;
+                if (e.key === 'Enter' && !e.repeat) choose('');
+                if (e.key === 'Escape') {
+                  e.preventDefault();
+                  setQuery('');
+                }
+              }}
+            />
+            {query && (
+              <button
+                className="icon-button"
+                aria-label="清空搜索"
+                onClick={() => {
+                  setQuery('');
+                  search.current?.focus();
+                }}
+              >
+                <X size={18} />
+              </button>
+            )}
+          </div>
+          <div className="stream-rooms">
+            <button
+              className="room all-rooms"
+              aria-label="全部最近会话"
+              aria-description={conversations.length + ' 个会话'}
+              aria-pressed={!target}
+              onClick={(e) => {
+                source.current = e.currentTarget;
+                choose('');
+              }}
+            >
+              <Inbox size={21} />
+              <strong>全部最近会话</strong>
+              <span>{conversations.length}</span>
+            </button>
+            {conversations.map(([id, { last }]) => {
+              const Icon = id === 'filehelper' ? Upload : id.endsWith('@chatroom') ? UsersRound : MessageCircle;
+              return (
+                <button
+                  className="room"
+                  key={id}
+                  aria-pressed={id === target}
+                  title={id}
+                  onClick={(e) => {
+                    source.current = e.currentTarget;
+                    choose(id);
+                  }}
+                >
+                  <span className="room-icon">
+                    <Icon size={22} />
+                  </span>
+                  <span className="room-excerpt">
+                    <strong dir="auto">{conversationName(id)}</strong>
+                    <span dir="auto">{messageSummary(last)}</span>
+                  </span>
+                  <time dateTime={last.payload.observed_at}>{displayTime(last.payload.observed_at, true)}</time>
+                </button>
+              );
+            })}
+            {!conversations.length && (
+              <p className="empty-inline">{loading ? '正在读取…' : query ? '没有匹配的会话' : '暂无记录'}</p>
+            )}
+          </div>
+        </aside>
+        <div className="stream-body">
+          <header>
+            <button className="icon-button stream-back" aria-label="返回会话列表" onClick={back}>
+              <ArrowLeft size={20} />
+            </button>
+            <div>
+              <h2 title={target}>{target ? conversationName(target) : '实时接收'}</h2>
+              <span className={'state-tag' + (connected ? ' ready' : '')}>
+                {loading ? '正在读取' : connected ? '接收已连接' : '接收未连接'}
+              </span>
+              <span className="field">
+                {' '}
+                · {visible.length} 条{query ? '匹配' : ''}
+              </span>
+            </div>
+            <HelpTip label="接收记录说明">
+              显示本机最近保存的 100
+              条接收记录，可按会话、正文和已核验群作者查找。时间为本机保存时间。完整历史请打开微信会话。
+            </HelpTip>
+            <button
+              className="icon-button"
+              disabled={!desktopAvailable || loading}
+              aria-label="刷新接收记录"
+              title="刷新接收记录"
+              onClick={refresh}
+            >
+              <RefreshCw size={18} />
+            </button>
+          </header>
+          {anchor !== null && (
+            <div className="stream-anchor">
+              <span>
+                {loading
+                  ? '正在定位…'
+                  : visible.some((row) => row.position === anchor)
+                    ? '已定位通知消息'
+                    : '未找到通知消息'}
+              </span>
+              <button className="button" onClick={toLatest}>
+                返回最新
+              </button>
+            </div>
+          )}
+          <div
+            className="stream-scroll"
+            ref={timeline}
+            tabIndex={0}
+            aria-label="原生接收记录"
+            onScroll={(e) => {
+              const box = e.currentTarget;
+              follow.current = box.scrollHeight - box.clientHeight - box.scrollTop < 48;
+              if (follow.current) setNewCount(0);
+            }}
+          >
+            <ol className="stream-list">
+              {visible.map((row) => (
+                <NativeMessage
+                  key={row.position}
+                  row={row}
+                  connected={connected}
+                  accountId={accountId}
+                  mixed={!target}
+                  highlight={anchor === row.position}
+                />
+              ))}
+            </ol>
+            {!visible.length && (
+              <div className="stream-empty">
+                <Inbox size={36} />
+                <p>
+                  {loading
+                    ? '正在读取…'
+                    : query
+                      ? '最近的记录中没有匹配的消息。'
+                      : target
+                        ? '最近 100 条中没有此会话的消息。'
+                        : '连接当前微信后，新消息会保存在这里。'}
+                </p>
+                {(target || query) && (
+                  <button
+                    className="button"
+                    onClick={() => {
+                      setQuery('');
+                      choose('');
+                    }}
+                  >
+                    查看全部
+                  </button>
+                )}
+                {!connected && !loading && !target && (
+                  <button className="button" onClick={() => navigate('connect')}>
+                    查看连接
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+          {newCount > 0 && anchor === null && (
+            <button className="jump-latest" onClick={toLatest}>
+              <ArrowDown size={17} />
+              {newCount} 条新消息
+            </button>
+          )}
+          <footer>
+            <button className="stream-tools-toggle" aria-expanded={tools} onClick={() => setTools((v) => !v)}>
+              {gaps > 0 ? gaps + ' 个区间待补齐' : '补读与留存'}
+              <span>{tools ? '−' : '+'}</span>
+            </button>
+            {accountId === data.current_connection.account_id && (
+              <button
+                className="button"
+                onClick={() =>
+                  navigate({
+                    page: 'outbox',
+                    view: 'compose',
+                    recipient: target ? { accountId, targetId: target } : undefined,
+                  })
+                }
+              >
+                <Send size={18} />
+                新建消息
+              </button>
+            )}
+          </footer>
+        </div>
+      </div>
+      {error && (
+        <p className="error-notice" role="alert">
+          {error}
+        </p>
+      )}
+      {errorCode && (
+        <div className="error-notice" role="alert">
+          {connected ? '接收保存暂时受阻，正在重试。' : '请检查当前微信的连接与版本支持。'} <code>{errorCode}</code>
+          <button className="button" onClick={() => navigate('connect')}>
+            查看连接
+          </button>
+        </div>
+      )}
+      {tools && (
+        <div className="stream-tools">
+          <BackfillRecovery key={accountId} accountId={accountId} active={active} />
+          <details onToggle={(e) => setPreserving(e.currentTarget.open)}>
+            <summary>本机撤回留存</summary>
+            {preserving && (
+              <MessagePreservation key={accountId + target} accountId={accountId} conversation={target} />
+            )}
+          </details>
+        </div>
+      )}
+    </section>
+  );
 }

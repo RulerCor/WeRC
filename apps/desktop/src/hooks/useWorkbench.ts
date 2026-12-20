@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { command, desktopAvailable, type Bootstrap } from '../lib/desktop';
+import { version } from '../../../../package.json';
 const initial: Bootstrap = {
   current_connection: { account_id: null, revision: '0', selection_required: false, identity_verified: false },
-  status: { product: 'WeRC_Mon3trBot', version: '1.1.0', stage: 'stable', api_enabled: false, real_wechat_verified: false },
+  status: { product: 'WeRC_Mon3trBot', version, stage: 'stable', api_enabled: false, real_wechat_verified: false },
   accounts: [], tokens: [], capabilities: [], api_address: null, bindings: [], key_statuses: [], audio_assets: [], image_assets: [], file_assets: [], operations: [], history_sources: [],
 };
 export function useWorkbench() {

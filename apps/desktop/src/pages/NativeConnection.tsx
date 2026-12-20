@@ -24,12 +24,13 @@ export function NativeConnection({accountId,...workbench}:Workbench&{accountId:s
     if(ids.length!==1){setError(ids.length?'检测到多个微信进程，请在下方选择需要连接的进程。':'未检测到已绑定的微信进程，请先打开并登录电脑微信。');return;}
     const next=await command<NativeStatus>('native_connect',{accountId,revision:data.current_connection.revision,processId:ids[0]}).catch(e=>{throw new Error(nativeConnectionErrorText(e));});
     if(ticket===generation.current){statusWrite.current++;setStatus(next);setPollError('');}
-    if(next.connected)rememberConnection(accountId,true);
+    if(next.connected&&next.account_id===accountId)rememberConnection(accountId,true);
   }
-  return <section className="native-connection" aria-label="原生连接"><div className="section-title"><h3>原生消息通道 <HelpTip label="原生连接是什么">连接电脑上已登录的微信，接收新消息并使用后台发送通道。无需先导入历史；支持范围按当前微信版本和能力检查结果显示。</HelpTip></h3><span className="state-tag">{status?.connected?'原生通道已连接':'原生通道未连接'}</span></div>
+  const connected=Boolean(status?.connected&&status.account_id===accountId);
+  return <section className="native-connection" aria-label="原生连接"><div className="section-title"><h3>原生消息通道 <HelpTip label="原生连接是什么">连接电脑上已登录的微信，接收新消息并使用后台发送通道。无需先导入历史；支持范围按当前微信版本和能力检查结果显示。</HelpTip></h3><span className={'state-tag'+(connected?' ready':'')}>{connected?'原生通道已连接':status?.connected?'其他账号已连接':status?'原生通道未连接':'正在检查连接'}</span></div>
     <p className="field">接收新消息与原生发送 · 仅个人非商业自用</p>
-    {status?.connected?<button className="button" disabled={busy} onClick={()=>void act(async()=>{const ticket=generation.current;rememberConnection(accountId,false);const next=await command<NativeStatus>('native_disconnect');if(ticket===generation.current){statusWrite.current++;setStatus(next);setPollError('');}})}>断开原生通道</button>:<div className="actions">
-      <button className="button primary" disabled={busy||!desktopAvailable||!binding||!status?.component_available} onClick={()=>void act(()=>connect())}>连接当前微信</button>
+    {connected?<button className="button" disabled={busy} onClick={()=>void act(async()=>{const ticket=generation.current;const next=await command<NativeStatus>('native_disconnect');if(!next.connected)rememberConnection(accountId,false);if(ticket===generation.current){statusWrite.current++;setStatus(next);setPollError('');}})}>断开原生通道</button>:<div className="actions">
+      <button className="button primary" disabled={busy||!desktopAvailable||!binding||status?.connected||!status?.component_available} onClick={()=>void act(()=>connect())}>连接当前微信</button>
       {processes.length>1&&<><label>当前进程<select aria-label="原生微信进程" disabled={busy} value={pid} onChange={e=>setPid(e.target.value)}><option value="">请选择</option>{processes.map(p=><option key={p} value={p}>{p}</option>)}</select></label><button className="button" disabled={busy||!pid} onClick={()=>void act(()=>connect(Number(pid)))}>连接所选进程</button></>}
     </div>}
     {!binding&&<p className="field">先在“配置”中绑定本机客户端。</p>}

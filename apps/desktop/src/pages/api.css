@@ -1,0 +1,40 @@
+.api-page { container-type:inline-size; }
+.service-band { background:#1c1f20; color:#f7f8f6; padding:var(--gutter); margin-bottom:20px; --focus:var(--accent); }
+.service-line,.server-controls,.server-address>div { display:flex; align-items:center; gap:12px; }
+.service-line { margin-bottom:16px; flex-wrap:wrap; }
+.server-state { display:flex; gap:8px; align-items:center; }
+.server-state::before { content:''; width:9px; height:9px; border-radius:50%; border:2px solid currentColor; }
+.server-state[data-ready=true] { color:#82efbb; }
+.server-state[data-ready=true]::before { background:currentColor; }
+.server-controls { align-items:end; flex-wrap:wrap; gap:16px 24px; }
+.server-controls>label { width:120px; }
+.service-band input[type=number] { background:#292e30; color:#fff; border-color:#888e91; -webkit-text-fill-color:white; }
+.server-address { display:grid; flex:1 1 220px; gap:7px; }
+.server-address>div { min-height:44px; }
+.server-address .icon-button { color:inherit; }
+.server-address .icon-button:not(:disabled):hover { color:#17191a; background:var(--accent); }
+.service-band .button.primary:not(:disabled) { color:var(--signal-ink); background:var(--accent); }
+.api-columns { display:grid; grid-template-columns:minmax(0,1.65fr) minmax(280px,1fr); gap:20px; align-items:start; }
+.api-columns>section { padding:var(--gutter); background:var(--surface); }
+.access-summary { margin-top:14px; }
+.access-summary p { margin-block:6px; }
+.authorization .segmented span { padding-inline:16px; }
+.scope-line { display:flex; gap:5px 10px; flex-wrap:wrap; padding-block:14px; }
+.scope-line code { background:var(--bg); padding:4px 7px; max-width:100%; }
+.token-form { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; align-items:end; margin-top:22px; }
+.token-list { list-style:none; padding:0; margin:0; }
+.token-list li { padding-top:16px; }
+.token-list li:first-child { padding-top:0; }
+.token-list strong { font-size:1.125rem; }
+.token-list .field { margin-top:6px; }
+.token-empty { min-height:145px; display:grid; align-content:center; justify-items:center; gap:14px; color:var(--muted); }
+dialog.token-dialog { width:min(600px,calc(100vw - 28px)); }
+.token-dialog .secret-box { padding:0; margin:0; }
+@container(max-width:824px) {
+  .api-columns { grid-template-columns:minmax(0,1fr); }
+}
+@container(max-width:510px) {
+  .server-controls>label,.server-controls>.button { width:100%; }
+  .token-form { grid-template-columns:1fr; }
+  .authorization .segmented span { padding-inline:10px; }
+}
