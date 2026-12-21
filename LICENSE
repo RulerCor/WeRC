@@ -1,7 +1,35 @@
-WeRC 非商业源码许可 / WeRC Non-commercial Source License
+MIT Non-Commercial License (MITNC) 1.0
+SPDX-License-Identifier: LicenseRef-MITNC-1.0
 
-本许可适用于 WeRC 权利人有权授权的原创部分。允许为非商业目的使用、复制、修改和免费分发源码及构建产物，前提是保留本许可、原有版权声明及第三方许可，并注明修改。超出上述范围的权利由各权利人保留。软件按现状提供，不作任何担保。
+Copyright (c) 2026 RulerCor
 
-This license applies to original WeRC material its rights holders may license. You may use, copy, modify and redistribute that material and resulting builds for non-commercial purposes, without charging for redistribution, if you retain this license, existing copyright notices and third-party terms, and identify modifications. Other rights are reserved. The software is provided as is, without warranty.
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to use,
+copy, modify, merge, publish, and distribute the Software, and to permit
+recipients to do the same, solely for Non-Commercial Purposes, subject to the
+following conditions:
 
-No additional rights are granted for third-party artwork. Third-party material remains under its own terms; this license does not restrict rights granted by those terms. The helper-derived parts use the separate license in native/helper/LICENSE. See licenses/THIRD-PARTY-NOTICES.md for component provenance and terms.
+1. "Non-Commercial Purposes" means purposes not primarily intended for or
+   directed toward commercial advantage or monetary compensation. Selling,
+   offering paid access to, or using the Software as part of commercial
+   operations requires separate permission from the applicable copyright holder.
+
+2. The above copyright notice and this permission notice shall be included
+   in all copies or substantial portions of the Software.
+
+3. This license applies only to material the copyright holder has the right
+   to license under these terms. Material covered by a separate license or
+   notice retains its own terms. This license does not limit rights already
+   granted under a separate license.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+Project scope
+
+The license covers original WeRC material by RulerCor. It does not grant rights over third-party artwork, and it does not change the separate license for helper-derived code in native/helper/LICENSE. Keep source attribution and identify changes when redistributing. See licenses/THIRD-PARTY-NOTICES.md for component provenance and licenses.

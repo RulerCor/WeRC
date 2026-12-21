@@ -31,6 +31,6 @@ A local WeChat companion for Windows, with a desktop app and bot integration.
 
 [从源码构建 / Build from source](docs/building.md) · [API 与 MCP / API and MCP](docs/bot-client.md)
 
-源码公开，WeRC 原创部分和 helper 派生部分仅限非商业用途，其他组件保留各自的许可证。 / Source is public. Original WeRC and helper-derived code are non-commercial; other components retain their own licenses.
+源码公开。WeRC 原创部分采用 [MITNC 1.0](LICENSE)。helper 派生部分和其他第三方组件保留各自的许可证。 / Original WeRC code is source-available under [MITNC 1.0](LICENSE). Helper-derived code and other third-party components retain their own licenses.
 
 [WeRC 许可 / WeRC license](LICENSE) · [第三方许可 / Third-party notices](licenses/THIRD-PARTY-NOTICES.md)
